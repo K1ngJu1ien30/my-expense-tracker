@@ -113,12 +113,12 @@ export function checkAccountDependencies(
   );
   const sharedPoolCount = linkedPools.length;
   const activePoolReserveCents = linkedPools.reduce((sum, p) => {
-    if (p.holdingAccountId !== accId || p.status === "completed") return sum;
-    return (
-      sum +
+    if (p.holdingAccountId !== accId) return sum;
+    const reserveCents =
       Math.round(Number(p.friendsReserveBalance || 0) * 100) +
-      Math.round(Number(p.userPrefundBalance || 0) * 100)
-    );
+      Math.round(Number(p.userPrefundBalance || 0) * 100);
+    if (p.status === "completed" && reserveCents <= 0) return sum;
+    return sum + reserveCents;
   }, 0);
   const activePoolReserve = activePoolReserveCents / 100;
 

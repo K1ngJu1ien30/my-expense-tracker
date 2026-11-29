@@ -462,7 +462,11 @@ export default function TransactionModal({
         : null
     );
     setShowMoreOptions(
-      editTransaction.exclude_from_velocity === true || editTransaction.exclude_from_velocity === false
+      editTransaction.pool_entry_type === "pool_personal_share"
+        ? editTransaction.exclude_from_velocity === true
+        : editTransaction.pool_entry_type === "pool_drawdown"
+          ? false
+          : editTransaction.exclude_from_velocity === true || editTransaction.exclude_from_velocity === false
     );
     setCreditCardTxType(editTransaction.credit_card_tx_type || "purchase");
     setUserPickedCategory(true); // Editing an existing tx — respect its category
@@ -584,27 +588,33 @@ export default function TransactionModal({
   // user has actively overridden the category rule.
   const catLower = (category || "").trim().toLowerCase();
   const isCategoryAutoExcluded = AUTO_EXCLUDE_CATEGORIES.has(catLower);
-  const effectivelyExcluded =
-    excludeFromVelocity === true
+  const isPoolPersonalShare = editTransaction?.pool_entry_type === "pool_personal_share";
+  const isPoolDrawdown = editTransaction?.pool_entry_type === "pool_drawdown";
+  const isDefaultExcluded = isPoolPersonalShare ? false : isCategoryAutoExcluded;
+  const effectivelyExcluded = isPoolDrawdown
+    ? true
+    : excludeFromVelocity === true
       ? true
       : excludeFromVelocity === false
         ? false
-        : isCategoryAutoExcluded;
+        : isDefaultExcluded;
   // "Override active" = user has set the row to something other than what
-  // the category rule would produce on its own.
+  // the default rule would produce on its own.
   const isVelocityOverride =
+    !isPoolDrawdown &&
     excludeFromVelocity !== null &&
-    excludeFromVelocity !== isCategoryAutoExcluded;
+    excludeFromVelocity !== isDefaultExcluded;
 
   const cycleVelocity = () => {
+    if (isPoolDrawdown) return;
     // Simple flip of the EFFECTIVE state.
-    //   - If flipping lands on the category-rule default → store null
+    //   - If flipping lands on the default rule → store null
     //     (no override). This automatically clears a stale badge when the
     //     user toggles back to the default.
     //   - Otherwise store the flipped boolean.
     const nextEffective = !effectivelyExcluded;
     setExcludeFromVelocity(
-      nextEffective === isCategoryAutoExcluded ? null : nextEffective
+      nextEffective === isDefaultExcluded ? null : nextEffective
     );
     NativeHaptics.lightTick();
   };
@@ -860,12 +870,14 @@ export default function TransactionModal({
                         <button
                           key={t}
                           type="button"
-                          onClick={() => setCreditCardTxType(t)}
+                          disabled={isPoolLocked}
+                          onClick={() => !isPoolLocked && setCreditCardTxType(t)}
                           className={cn(
                             "px-2.5 py-1 rounded-lg text-[10px] font-bold capitalize transition-all",
                             creditCardTxType === t
                               ? "bg-purple-600 text-white shadow-xs font-black"
-                              : "bg-card text-muted-foreground hover:bg-muted border border-border/60"
+                              : "bg-card text-muted-foreground hover:bg-muted border border-border/60",
+                            isPoolLocked && "opacity-60 cursor-not-allowed"
                           )}
                         >
                           {t === "purchase" ? "🛒 Purchase" : t === "fee" ? "🏦 Fee" : "📈 Interest"}
@@ -925,12 +937,14 @@ export default function TransactionModal({
                         <button
                           key={t}
                           type="button"
-                          onClick={() => setCreditCardTxType(t)}
+                          disabled={isPoolLocked}
+                          onClick={() => !isPoolLocked && setCreditCardTxType(t)}
                           className={cn(
                             "px-2.5 py-1 rounded-lg text-[10px] font-bold capitalize transition-all",
                             creditCardTxType === t
                               ? "bg-emerald-600 text-white shadow-xs font-black"
-                              : "bg-card text-muted-foreground hover:bg-muted border border-border/60"
+                              : "bg-card text-muted-foreground hover:bg-muted border border-border/60",
+                            isPoolLocked && "opacity-60 cursor-not-allowed"
                           )}
                         >
                           {t === "refund" ? "↩️ Refund" : "🎁 Cashback"}
@@ -1003,11 +1017,13 @@ export default function TransactionModal({
                 {txType === "Income" && (
                   <div>
                     <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1.5">Status</label>
-                    <div className="flex bg-muted p-1 rounded-2xl w-full">
+                    <div className={cn("flex bg-muted p-1 rounded-2xl w-full", isPoolLocked && "opacity-60 pointer-events-none")}>
                       {(["cleared", "pending"] as const).map(s => (
                         <button
                           key={s}
-                          onClick={() => setStatus(s)}
+                          type="button"
+                          disabled={isPoolLocked}
+                          onClick={() => !isPoolLocked && setStatus(s)}
                           className={cn(
                             "flex-1 py-2 text-sm font-semibold rounded-xl relative z-10 transition-colors",
                             status === s ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"
@@ -1029,18 +1045,19 @@ export default function TransactionModal({
 
                 {/* Compact Options row — Claimable as a glanceable chip, and
                     a "More" disclosure that reveals velocity override +
-                    any future per-tx flags. Replaces the two full-width
-                    toggle cards that were stacking ~180px of height. */}
-                {txType === "Expense" && (
+                    any future per-tx flags. Hidden for pool_drawdown (locked). */}
+                {txType === "Expense" && !isPoolDrawdown && (
                   <div className="space-y-2">
                     <div className="flex items-center gap-2">
-                      <OptionChip
-                        active={isClaimable}
-                        label={isClaimable ? "✓ Claimable" : "Claimable"}
-                        onClick={handleToggleClaimable}
-                        accentColor={accentColor}
-                        ariaLabel="Mark as claimable or split bill"
-                      />
+                      {!isPoolLocked && (
+                        <OptionChip
+                          active={isClaimable}
+                          label={isClaimable ? "✓ Claimable" : "Claimable"}
+                          onClick={handleToggleClaimable}
+                          accentColor={accentColor}
+                          ariaLabel="Mark as claimable or split bill"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => setShowMoreOptions(v => !v)}

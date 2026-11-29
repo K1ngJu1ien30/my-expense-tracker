@@ -8,7 +8,7 @@ import { NativeHaptics } from "@/lib/haptics";
 import type { Transaction, CreditCardTxType } from "@/lib/types";
 import CustomSelect from "@/components/CustomSelect";
 import { findPoolMatchForStatementRow } from "@/lib/sharedPools";
-import { roundCurrency } from "@/lib/utils";
+import { formatLocalDate, roundCurrency } from "@/lib/utils";
 
 export const STATEMENT_PROMPT_STRING = `Parse the uploaded bank statement(s) into JSON. One or more files may be attached.
 
@@ -69,7 +69,7 @@ export type ParsedImportItem = {
 };
 
 export default function StatementImportPage() {
-  const { categories, accounts, accountObjects, transactions, addTransactionsBatch, triggerToast, accentColor, formatCurrency } = useAppData();
+  const { categories, accounts, accountObjects, transactions, sharedPoolCycles, addTransactionsBatch, triggerToast, accentColor, formatCurrency } = useAppData();
   const activeAccent = accentColor || "#3b82f6";
 
   const [copied, setCopied] = useState(false);
@@ -153,10 +153,34 @@ export default function StatementImportPage() {
   const normalizeAccount = (accountStr: string): string => {
     if (!accounts || accounts.length === 0) return "Cash";
     const target = (accountStr || "").trim().toLowerCase();
-    const match = accounts.find((a) => a.toLowerCase() === target || a.toLowerCase().includes(target));
+    if (!target) return accounts[0] || "Cash";
+    const exact = accounts.find((a) => a.trim().toLowerCase() === target);
+    if (exact) return exact;
+    const match = accounts.find((a) => {
+      const lower = a.trim().toLowerCase();
+      return lower.includes(target) || target.includes(lower);
+    });
     if (match) return match;
     // Fallback to first available account
     return accounts[0] || "Cash";
+  };
+
+  const evaluatePoolMatch = (row: {
+    date: string;
+    amount: number;
+    type: "Expense" | "Income";
+    account: string;
+  }) => {
+    const matchedAcc = accountObjects.find(
+      (a) => a.name.trim().toLowerCase() === row.account.trim().toLowerCase()
+    );
+    return findPoolMatchForStatementRow(
+      { date: row.date, amount: row.amount, type: row.type },
+      matchedAcc?.id,
+      matchedAcc?.name || row.account,
+      transactions,
+      sharedPoolCycles
+    );
   };
 
   // ─── Step 3: Parse JSON Result ───────────────────────────────────────────
@@ -218,27 +242,24 @@ export default function StatementImportPage() {
           : categories.find((c) => c.toLowerCase() === "salary" || c.toLowerCase() === "income") || "Income";
         const acc = normalizeAccount(row.account || "");
 
-        // Format date string YYYY-MM-DD
-        let dateStr = row.date || new Date().toISOString().split("T")[0];
+        // Format date string YYYY-MM-DD (local calendar, never UTC-shifted)
+        let dateStr = row.date || formatLocalDate();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
           const parsedD = new Date(dateStr);
           if (!isNaN(parsedD.getTime())) {
-            dateStr = parsedD.toISOString().split("T")[0];
+            dateStr = formatLocalDate(parsedD);
           } else {
-            dateStr = new Date().toISOString().split("T")[0];
+            dateStr = formatLocalDate();
           }
         }
 
-        const matchedAcc = accountObjects.find(
-          (a) => a.name.trim().toLowerCase() === acc.trim().toLowerCase()
-        );
         const txType = isExpense ? "Expense" : "Income";
-        const poolMatch = findPoolMatchForStatementRow(
-          { date: dateStr, amount: absAmount, type: txType },
-          matchedAcc?.id,
-          matchedAcc?.name || acc,
-          transactions
-        );
+        const poolMatch = evaluatePoolMatch({
+          date: dateStr,
+          amount: absAmount,
+          type: txType,
+          account: acc,
+        });
 
         mappedItems.push({
           id: `import-${idx}-${Date.now()}`,
@@ -287,7 +308,18 @@ export default function StatementImportPage() {
     value: ParsedImportItem[K]
   ) => {
     setParsedItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const updated: ParsedImportItem = { ...item, [field]: value };
+        if (field === "account" || field === "date" || field === "amount") {
+          const poolMatch = evaluatePoolMatch(updated);
+          updated.poolMatchReason = poolMatch.reason;
+          if (poolMatch.matched) {
+            updated.selected = false;
+          }
+        }
+        return updated;
+      })
     );
   };
 

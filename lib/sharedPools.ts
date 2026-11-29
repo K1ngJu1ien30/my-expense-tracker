@@ -2,7 +2,7 @@
 // Prepaid Shared Subscription Pools — Pure Accounting & Schedule Engine
 // ============================================================================
 
-import type { SharedPool, Transaction } from "./types";
+import type { SharedPool, SharedPoolCycle, Transaction } from "./types";
 import { dateKeyToUtcMs, getLocalDateKeyFromIso } from "./utils";
 
 /**
@@ -203,6 +203,16 @@ export type AccountPoolReserveSummary = {
 };
 
 /**
+ * Returns true when a pool should still appear as carrying active reserves
+ * (either not completed, or completed with residual non-zero reserve balances).
+ */
+export function hasActivePoolReserve(pool: SharedPool): boolean {
+  const friendsCents = Math.max(0, Math.round(Number(pool.friendsReserveBalance || 0) * 100));
+  const userCents = Math.max(0, Math.round(Number(pool.userPrefundBalance || 0) * 100));
+  return pool.status !== "completed" || friendsCents + userCents > 0;
+}
+
+/**
  * Aggregates active pool reserves per holding account in integer cents.
  */
 export function computeAccountPoolReserves(
@@ -212,10 +222,10 @@ export function computeAccountPoolReserves(
 
   for (const pool of sharedPools) {
     if (!pool.holdingAccountId) continue;
+    if (!hasActivePoolReserve(pool)) continue;
     const friendsCents = Math.max(0, Math.round(Number(pool.friendsReserveBalance || 0) * 100));
     const userCents = Math.max(0, Math.round(Number(pool.userPrefundBalance || 0) * 100));
     const totalCents = friendsCents + userCents;
-    if (pool.status === "completed" && totalCents === 0) continue;
 
     const existing = map.get(pool.holdingAccountId) || {
       holdingAccountId: pool.holdingAccountId,
@@ -228,9 +238,7 @@ export function computeAccountPoolReserves(
     existing.friendsReserveCents += friendsCents;
     existing.userPrefundCents += userCents;
     existing.totalReservedCents += totalCents;
-    if (pool.status !== "completed" || totalCents > 0) {
-      existing.activePoolCount += 1;
-    }
+    existing.activePoolCount += 1;
 
     map.set(pool.holdingAccountId, existing);
   }
@@ -282,14 +290,16 @@ export function computeNextBillingDate(
 
 /**
  * Detects whether a parsed bank/credit-card statement import row matches an
- * already-logged Shared Pool cycle bill (`pool_personal_share` + `pool_drawdown`)
- * or upfront friend deposit (`pool_deposit`) within ±3 calendar days on the same account.
+ * already-logged Shared Pool cycle bill (`pool_personal_share` + `pool_drawdown`),
+ * upfront friend deposit (`pool_deposit`), or self-prefund transfer (`pool_prefund`)
+ * within ±3 calendar days on the same account.
  */
 export function findPoolMatchForStatementRow(
   row: { date: string; amount: number; type: "Expense" | "Income" },
   accountId: string | undefined,
   accountName: string,
-  transactions: Transaction[]
+  transactions: Transaction[],
+  sharedPoolCycles: SharedPoolCycle[] = []
 ): { matched: boolean; reason?: string } {
   if (!row.date || !Number.isFinite(row.amount) || row.amount <= 0) {
     return { matched: false };
@@ -302,37 +312,106 @@ export function findPoolMatchForStatementRow(
   const rowCents = Math.round(row.amount * 100);
   const THREE_DAYS_MS = 3 * 86400000;
 
-  const sameAccount = (tx: Transaction): boolean => {
+  const sameSourceAccount = (tx: Transaction): boolean => {
     if (accountId && tx.account_id === accountId) return true;
-    return (tx.account || "").trim().toLowerCase() === targetAccLower;
+    return Boolean(targetAccLower) && (tx.account || "").trim().toLowerCase() === targetAccLower;
+  };
+
+  const sameDestAccount = (tx: Transaction): boolean => {
+    if (accountId && tx.to_account_id === accountId) return true;
+    return Boolean(targetAccLower) && (tx.to_account || "").trim().toLowerCase() === targetAccLower;
   };
 
   if (row.type === "Income") {
     for (const tx of transactions) {
-      if (tx.deleted_at || !tx.pool_id || tx.pool_entry_type !== "pool_deposit") continue;
-      if (!sameAccount(tx)) continue;
+      if (tx.deleted_at || !tx.pool_id) continue;
       const txKey = getLocalDateKeyFromIso(tx.date);
       const diffMs = Math.abs(rowDateMs - dateKeyToUtcMs(txKey));
       if (diffMs > THREE_DAYS_MS) continue;
       const txCents = Math.round(Number(tx.amount || 0) * 100);
-      if (Math.abs(txCents - rowCents) <= 1) {
+      if (Math.abs(txCents - rowCents) > 1) continue;
+
+      if (tx.pool_entry_type === "pool_deposit" && sameSourceAccount(tx)) {
         return { matched: true, reason: "Matches Shared Pool deposit" };
+      }
+      if (tx.type === "Transfer" && tx.pool_entry_type === "pool_prefund" && sameDestAccount(tx)) {
+        return { matched: true, reason: "Matches Shared Pool prefund" };
       }
     }
     return { matched: false };
   }
 
-  // Expense: group cycle splits (pool_personal_share + pool_drawdown) by pool_id + local date
+  // Expense: check source side of pool_prefund Transfer rows
+  for (const tx of transactions) {
+    if (tx.deleted_at || !tx.pool_id) continue;
+    if (tx.type === "Transfer" && tx.pool_entry_type === "pool_prefund" && sameSourceAccount(tx)) {
+      const txKey = getLocalDateKeyFromIso(tx.date);
+      const diffMs = Math.abs(rowDateMs - dateKeyToUtcMs(txKey));
+      if (diffMs > THREE_DAYS_MS) continue;
+      const txCents = Math.round(Number(tx.amount || 0) * 100);
+      if (Math.abs(txCents - rowCents) <= 1) {
+        return { matched: true, reason: "Matches Shared Pool prefund" };
+      }
+    }
+  }
+
+  // Expense: match cycle pairs explicitly via sharedPoolCycles (personalTxId / drawdownTxId)
+  const txById = new Map<string, Transaction>();
+  for (const tx of transactions) {
+    if (!tx.deleted_at && tx.id) txById.set(tx.id, tx);
+  }
+
+  const coveredTxIds = new Set<string>();
+  for (const cycle of sharedPoolCycles) {
+    const cycleTxs: Transaction[] = [];
+    if (cycle.personalTxId) {
+      const pTx = txById.get(cycle.personalTxId);
+      if (pTx) {
+        cycleTxs.push(pTx);
+        coveredTxIds.add(pTx.id);
+      }
+    }
+    if (cycle.drawdownTxId) {
+      const dTx = txById.get(cycle.drawdownTxId);
+      if (dTx) {
+        cycleTxs.push(dTx);
+        coveredTxIds.add(dTx.id);
+      }
+    }
+
+    if (cycleTxs.length === 0) continue;
+    if (!cycleTxs.some(sameSourceAccount)) continue;
+
+    const cycleDateMs = dateKeyToUtcMs(cycle.billingDate);
+    const dateMatches =
+      (!Number.isNaN(cycleDateMs) && Math.abs(rowDateMs - cycleDateMs) <= THREE_DAYS_MS) ||
+      cycleTxs.some((t) => {
+        const txMs = dateKeyToUtcMs(getLocalDateKeyFromIso(t.date));
+        return !Number.isNaN(txMs) && Math.abs(rowDateMs - txMs) <= THREE_DAYS_MS;
+      });
+    if (!dateMatches) continue;
+
+    const cycleTotalCents = cycleTxs.reduce(
+      (sum, t) => sum + Math.round(Number(t.amount || 0) * 100),
+      0
+    );
+    if (Math.abs(cycleTotalCents - rowCents) <= 1) {
+      return { matched: true, reason: "Already logged via Shared Pool" };
+    }
+  }
+
+  // Fallback for uncovered cycle rows (e.g. callers without sharedPoolCycles hydrated)
   const cycleBuckets = new Map<string, { dateMs: number; totalCents: number }>();
   for (const tx of transactions) {
     if (
       tx.deleted_at ||
       !tx.pool_id ||
+      coveredTxIds.has(tx.id) ||
       (tx.pool_entry_type !== "pool_personal_share" && tx.pool_entry_type !== "pool_drawdown")
     ) {
       continue;
     }
-    if (!sameAccount(tx)) continue;
+    if (!sameSourceAccount(tx)) continue;
     const txKey = getLocalDateKeyFromIso(tx.date);
     const txMs = dateKeyToUtcMs(txKey);
     if (Math.abs(rowDateMs - txMs) > THREE_DAYS_MS) continue;

@@ -97,6 +97,8 @@ function isNetworkFailureError(error: { code?: string; message?: string } | null
   );
 }
 
+const isMissingColumnError = (code?: string) => code === "42703" || code === "PGRST204";
+
 function stripMigration007Columns(tx: Record<string, unknown>): Record<string, unknown> {
   const copy = { ...tx };
   delete copy.credit_card_tx_type;
@@ -712,7 +714,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
               .select();
 
             if (error) {
-              if (error.code === "42703") {
+              if (isMissingColumnError(error.code)) {
                 const retry = await supabase
                   .from("transactions")
                   .upsert(stripMigration007Columns(payload), { onConflict: "id" })
@@ -774,7 +776,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
             continue;
           }
 
-          if (error.code === "42703") {
+          if (isMissingColumnError(error.code)) {
             const fallbackPayloads = payloads.map(p => stripMigration007Columns(p));
             const retry = await supabase
               .from("transactions")

@@ -105,6 +105,12 @@ function normalizeRpcTx(raw: Record<string, unknown>): Transaction {
   };
 }
 
+const isMissingTableOrColumnError = (code?: string) =>
+  code === "42P01" || code === "42703" || code === "PGRST205" || code === "PGRST204";
+
+const isMissingRpcError = (code?: string) =>
+  code === "42883" || code === "PGRST202";
+
 export function useSharedPools(deps: SharedPoolsDeps) {
   const {
     session,
@@ -129,6 +135,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
   const membersRef = useRef(sharedPoolMembers);
   const cyclesRef = useRef(sharedPoolCycles);
   const activeUserIdRef = useRef(userId);
+  const lastLoadedUserIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     poolsRef.current = sharedPools;
@@ -211,11 +218,25 @@ export function useSharedPools(deps: SharedPoolsDeps) {
   // ─── 1. Load from IndexedDB cache & Supabase ──────────────────────────────
   const loadData = useCallback(async () => {
     if (!userId) {
+      lastLoadedUserIdRef.current = undefined;
+      poolsRef.current = [];
+      membersRef.current = [];
+      cyclesRef.current = [];
       setSharedPools([]);
       setSharedPoolMembers([]);
       setSharedPoolCycles([]);
       setIsLoading(false);
       return;
+    }
+
+    if (lastLoadedUserIdRef.current !== userId) {
+      lastLoadedUserIdRef.current = userId;
+      poolsRef.current = [];
+      membersRef.current = [];
+      cyclesRef.current = [];
+      setSharedPools([]);
+      setSharedPoolMembers([]);
+      setSharedPoolCycles([]);
     }
 
     setIsLoading(true);
@@ -228,9 +249,18 @@ export function useSharedPools(deps: SharedPoolsDeps) {
 
       if (activeUserIdRef.current !== userId) return;
 
-      if (Array.isArray(localPools)) setSharedPools(localPools);
-      if (Array.isArray(localMembers)) setSharedPoolMembers(localMembers);
-      if (Array.isArray(localCycles)) setSharedPoolCycles(localCycles);
+      if (Array.isArray(localPools)) {
+        poolsRef.current = localPools;
+        setSharedPools(localPools);
+      }
+      if (Array.isArray(localMembers)) {
+        membersRef.current = localMembers;
+        setSharedPoolMembers(localMembers);
+      }
+      if (Array.isArray(localCycles)) {
+        cyclesRef.current = localCycles;
+        setSharedPoolCycles(localCycles);
+      }
     } catch (err) {
       console.warn("[SharedPools] Failed to read local cache:", err);
     }
@@ -260,25 +290,28 @@ export function useSharedPools(deps: SharedPoolsDeps) {
 
         if (!poolsRes.error && Array.isArray(poolsRes.data)) {
           const mapped = (poolsRes.data as RawSharedPoolRow[]).map(mapPoolRow);
+          poolsRef.current = mapped;
           setSharedPools(mapped);
           void localforage.setItem(poolsKey, mapped).catch(() => {});
-        } else if (poolsRes.error && poolsRes.error.code !== "42P01" && poolsRes.error.code !== "42703") {
+        } else if (poolsRes.error && !isMissingTableOrColumnError(poolsRes.error.code)) {
           console.warn("[SharedPools] Failed to fetch pools:", poolsRes.error);
         }
 
         if (!membersRes.error && Array.isArray(membersRes.data)) {
           const mapped = (membersRes.data as RawSharedPoolMemberRow[]).map(mapMemberRow);
+          membersRef.current = mapped;
           setSharedPoolMembers(mapped);
           void localforage.setItem(membersKey, mapped).catch(() => {});
-        } else if (membersRes.error && membersRes.error.code !== "42P01" && membersRes.error.code !== "42703") {
+        } else if (membersRes.error && !isMissingTableOrColumnError(membersRes.error.code)) {
           console.warn("[SharedPools] Failed to fetch pool members:", membersRes.error);
         }
 
         if (!cyclesRes.error && Array.isArray(cyclesRes.data)) {
           const mapped = (cyclesRes.data as RawSharedPoolCycleRow[]).map(mapCycleRow);
+          cyclesRef.current = mapped;
           setSharedPoolCycles(mapped);
           void localforage.setItem(cyclesKey, mapped).catch(() => {});
-        } else if (cyclesRes.error && cyclesRes.error.code !== "42P01" && cyclesRes.error.code !== "42703") {
+        } else if (cyclesRes.error && !isMissingTableOrColumnError(cyclesRes.error.code)) {
           console.warn("[SharedPools] Failed to fetch pool cycles:", cyclesRes.error);
         }
       } catch (err) {
@@ -434,7 +467,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           .single();
 
         if (poolErr || !insertedPool) {
-          if (poolErr?.code === "42P01") {
+          if (isMissingTableOrColumnError(poolErr?.code)) {
             return {
               success: false,
               error: "Database migration required: please apply 017_shared_pools.sql in Supabase first.",
@@ -491,7 +524,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       }
 
       const operationId = params.operationId || crypto.randomUUID();
-      const paymentDate = params.paymentDate || formatLocalDate();
+      const paymentDate = params.paymentDate?.trim() || formatLocalDate();
 
       try {
         const { data, error } = await supabase.rpc("record_pool_member_payment", {
@@ -504,7 +537,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
         });
 
         if (error) {
-          if (error.code === "42883") {
+          if (isMissingRpcError(error.code)) {
             return { success: false, error: "Please apply Migration 017 (017_shared_pools.sql) in Supabase first." };
           }
           return { success: false, error: error.message };
@@ -554,7 +587,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       }
 
       const operationId = params.operationId || crypto.randomUUID();
-      const paymentDate = params.paymentDate || formatLocalDate();
+      const paymentDate = params.paymentDate?.trim() || formatLocalDate();
 
       try {
         const { data, error } = await supabase.rpc("record_pool_self_prefund", {
@@ -567,7 +600,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
         });
 
         if (error) {
-          if (error.code === "42883") {
+          if (isMissingRpcError(error.code)) {
             return { success: false, error: "Please apply Migration 017 (017_shared_pools.sql) in Supabase first." };
           }
           return { success: false, error: error.message };
@@ -608,7 +641,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       if (!userId) return { success: false, error: "Authentication required." };
 
       const operationId = params.operationId || crypto.randomUUID();
-      const billingDate = params.billingDate || formatLocalDate();
+      const billingDate = params.billingDate?.trim() || formatLocalDate();
       const overrideCost =
         params.overrideCost !== undefined && params.overrideCost !== null
           ? roundCurrency(Number(params.overrideCost))
@@ -624,7 +657,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
         });
 
         if (error) {
-          if (error.code === "42883") {
+          if (isMissingRpcError(error.code)) {
             return { success: false, error: "Please apply Migration 017 (017_shared_pools.sql) in Supabase first." };
           }
           return { success: false, error: error.message };
@@ -669,7 +702,12 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           p_pool_id: poolId,
         });
 
-        if (error) return { success: false, error: error.message };
+        if (error) {
+          if (isMissingRpcError(error.code)) {
+            return { success: false, error: "Please apply Migration 017 (017_shared_pools.sql) in Supabase first." };
+          }
+          return { success: false, error: error.message };
+        }
 
         const res = data as {
           success?: boolean;
@@ -699,7 +737,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           }
           if (setTransactions) {
             setTransactions((prev) =>
-              prev.map((t) => (delSet.has(t.id) ? { ...t, deleted_at: nowIso } : t))
+              prev.map((t) => (delSet.has(t.id) ? { ...t, deleted_at: nowIso, pool_id: null } : t))
             );
           }
         }
@@ -736,7 +774,12 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           p_adjust_member_expectations: params.adjustMemberExpectations ?? true,
         });
 
-        if (error) return { success: false, error: error.message };
+        if (error) {
+          if (isMissingRpcError(error.code)) {
+            return { success: false, error: "Please apply Migration 017 (017_shared_pools.sql) in Supabase first." };
+          }
+          return { success: false, error: error.message };
+        }
 
         const res = data as {
           success?: boolean;
@@ -778,13 +821,22 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       }
 
       try {
-        const { error } = await supabase
-          .from("shared_pools")
-          .delete()
-          .eq("id", poolId)
-          .eq("user_id", userId);
+        const { error: rpcErr } = await supabase.rpc("delete_shared_pool", {
+          p_pool_id: poolId,
+        });
 
-        if (error) return { success: false, error: error.message };
+        if (rpcErr) {
+          if (isMissingRpcError(rpcErr.code)) {
+            const { error: fallbackErr } = await supabase
+              .from("shared_pools")
+              .delete()
+              .eq("id", poolId)
+              .eq("user_id", userId);
+            if (fallbackErr) return { success: false, error: fallbackErr.message };
+          } else {
+            return { success: false, error: rpcErr.message };
+          }
+        }
 
         const nextPools = poolsRef.current.filter((p) => p.id !== poolId);
         const nextMembers = membersRef.current.filter((m) => m.poolId !== poolId);

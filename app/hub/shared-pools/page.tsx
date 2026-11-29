@@ -30,7 +30,9 @@ import {
   computeCycleSplitCents,
   computeNextBillingDate,
   computePoolSchedulePreview,
+  hasActivePoolReserve,
 } from "@/lib/sharedPools";
+import { convertCurrencySafe } from "@/lib/balance";
 import { formatLocalDate, isValidUuid, roundCurrency } from "@/lib/utils";
 import type { PoolFundingMode, SharedPool, SharedPoolMember } from "@/lib/types";
 
@@ -41,6 +43,7 @@ export default function SharedPoolsPage() {
     accountObjects,
     categories,
     currency,
+    exchangeRates,
     accentColor,
     formatCurrency,
     triggerToast,
@@ -94,20 +97,37 @@ export default function SharedPoolsPage() {
   );
   const displayedPools = activeTab === "active" ? activePools : completedPools;
 
-  // Global reserve summary
+  // Global reserve summary (multi-currency safe, includes completed pools with residual reserves)
+  const reservePools = useMemo(
+    () => sharedPools.filter(hasActivePoolReserve),
+    [sharedPools]
+  );
   const summaryStats = useMemo(() => {
     let friendsReserveCents = 0;
     let userPrefundCents = 0;
-    for (const p of activePools) {
-      friendsReserveCents += Math.round(Number(p.friendsReserveBalance || 0) * 100);
-      userPrefundCents += Math.round(Number(p.userPrefundBalance || 0) * 100);
+    for (const p of reservePools) {
+      const poolCur = accountById.get(p.holdingAccountId)?.currencyCode || currency;
+      const friendsAmt = Number(p.friendsReserveBalance || 0);
+      const userAmt = Number(p.userPrefundBalance || 0);
+      if (friendsAmt > 0) {
+        const conv = convertCurrencySafe(friendsAmt, poolCur, currency, {
+          liveRates: exchangeRates,
+        });
+        if (conv.isKnown) friendsReserveCents += Math.round(conv.amount * 100);
+      }
+      if (userAmt > 0) {
+        const conv = convertCurrencySafe(userAmt, poolCur, currency, {
+          liveRates: exchangeRates,
+        });
+        if (conv.isKnown) userPrefundCents += Math.round(conv.amount * 100);
+      }
     }
     return {
       friendsReserve: friendsReserveCents / 100,
       userPrefund: userPrefundCents / 100,
       totalReserved: (friendsReserveCents + userPrefundCents) / 100,
     };
-  }, [activePools]);
+  }, [reservePools, accountById, currency, exchangeRates]);
 
   // ─── Create Pool Modal State ───────────────────────────────────────────────
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -434,7 +454,7 @@ export default function SharedPoolsPage() {
   };
 
   // Settle Billing Account shortcut
-  const handleSettleBilling = (pool: SharedPool) => {
+  const handleSettleBilling = (pool: SharedPool, settleAmount?: number) => {
     const holdingAcc = accountById.get(pool.holdingAccountId);
     const billingAcc = accountById.get(pool.billingAccountId);
     if (!holdingAcc || !billingAcc) {
@@ -442,11 +462,13 @@ export default function SharedPoolsPage() {
       return;
     }
 
+    const amountToSettle = settleAmount ?? pool.totalCycleCost;
+
     if (billingAcc.kind === "credit_card") {
       openCreditCardPayment({
         cardId: billingAcc.id || billingAcc.name,
         sourceAccountId: holdingAcc.id || holdingAcc.name,
-        amount: pool.totalCycleCost,
+        amount: amountToSettle,
         paymentType: "custom",
         note: `${pool.name} — Cycle ${Math.max(1, pool.cyclesCompleted)}/${pool.cyclesTotal} settlement`,
       });
@@ -461,11 +483,11 @@ export default function SharedPoolsPage() {
     const cur = holdingAcc.currencyCode || currency;
     confirmAction(
       "Reimburse Billing Account",
-      `Transfer ${formatCurrency(pool.totalCycleCost, cur)} from ${holdingAcc.name} → ${billingAcc.name}?`,
+      `Transfer ${formatCurrency(amountToSettle, cur)} from ${holdingAcc.name} → ${billingAcc.name}?`,
       async () => {
         const res = await addTransaction({
           type: "Transfer",
-          amount: pool.totalCycleCost,
+          amount: amountToSettle,
           category: "Transfer",
           account: holdingAcc.name,
           account_id: holdingAcc.id,
@@ -476,7 +498,7 @@ export default function SharedPoolsPage() {
           status: "cleared",
         });
         if (res.success) {
-          triggerToast(`Transferred ${formatCurrency(pool.totalCycleCost, cur)} to ${billingAcc.name}!`);
+          triggerToast(`Transferred ${formatCurrency(amountToSettle, cur)} to ${billingAcc.name}!`);
         } else {
           triggerToast(`❌ ${res.error || "Transfer failed"}`);
         }
@@ -949,22 +971,25 @@ export default function SharedPoolsPage() {
                     </button>
                   )}
 
-                  {pool.cyclesCompleted > 0 && billingAcc && holdingAcc && billingAcc.id !== holdingAcc.id && (
-                    <button
-                      type="button"
-                      onClick={() => handleSettleBilling(pool)}
-                      className="flex-1 py-2.5 px-3.5 rounded-2xl text-xs font-bold bg-muted hover:bg-border text-foreground flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
-                    >
-                      {billingAcc.kind === "credit_card" ? (
-                        <CreditCard className="w-4 h-4 text-rose-500" />
-                      ) : (
-                        <ArrowRightLeft className="w-4 h-4 text-blue-500" />
-                      )}
-                      <span>
-                        Settle {billingAcc.name} ({formatCurrency(pool.totalCycleCost, poolCur)})
-                      </span>
-                    </button>
-                  )}
+                  {pool.cyclesCompleted > 0 && billingAcc && holdingAcc && billingAcc.id !== holdingAcc.id && (() => {
+                    const lastCycleCost = cycles[0]?.cycleCost ?? pool.totalCycleCost;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleSettleBilling(pool, lastCycleCost)}
+                        className="flex-1 py-2.5 px-3.5 rounded-2xl text-xs font-bold bg-muted hover:bg-border text-foreground flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
+                      >
+                        {billingAcc.kind === "credit_card" ? (
+                          <CreditCard className="w-4 h-4 text-rose-500" />
+                        ) : (
+                          <ArrowRightLeft className="w-4 h-4 text-blue-500" />
+                        )}
+                        <span>
+                          Settle {billingAcc.name} ({formatCurrency(lastCycleCost, poolCur)})
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 {/* Next Cycle Split Preview Pill */}
@@ -1291,59 +1316,64 @@ export default function SharedPoolsPage() {
                 </div>
 
                 {/* Live Auto-Calculation Preview */}
-                <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/20 space-y-1.5 text-xs">
-                  <div className="flex items-center gap-1.5 font-black text-teal-700 dark:text-teal-300">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>Exact Cent Reconciliation Preview</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Per-slot total ({cyclesTotal} cycles):</span>
-                    <span className="font-bold font-mono">
-                      {formatCurrency(createPreview.perSlotTotalCents / 100)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Friends&apos; total deposit:</span>
-                    <span className="font-bold font-mono">
-                      {formatCurrency(createPreview.friendsAnnualTotalCents / 100)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">My total share:</span>
-                    <span className="font-bold font-mono">
-                      {formatCurrency(createPreview.userAnnualTotalCents / 100)}
-                    </span>
-                  </div>
-                  <div className="pt-1 border-t border-teal-500/20 text-[11px] text-muted-foreground">
-                    {createPreview.hasAlternatingSplit ? (
-                      <span>
-                        Monthly split alternates{" "}
-                        <strong className="text-foreground">
-                          {formatCurrency(createPreview.oddCycleUserCents / 100)} /{" "}
-                          {formatCurrency(createPreview.evenCycleUserCents / 100)}
-                        </strong>{" "}
-                        (me) and{" "}
-                        <strong className="text-foreground">
-                          {formatCurrency(createPreview.oddCycleFriendsCents / 100)} /{" "}
-                          {formatCurrency(createPreview.evenCycleFriendsCents / 100)}
-                        </strong>{" "}
-                        (friends) to reconcile exact {formatCurrency(createPreview.totalPoolCostCents / 100)}.
-                      </span>
-                    ) : (
-                      <span>
-                        Monthly split:{" "}
-                        <strong className="text-foreground">
-                          {formatCurrency(createPreview.oddCycleUserCents / 100)}
-                        </strong>{" "}
-                        (me) +{" "}
-                        <strong className="text-foreground">
-                          {formatCurrency(createPreview.oddCycleFriendsCents / 100)}
-                        </strong>{" "}
-                        (friends).
-                      </span>
-                    )}
-                  </div>
-                </div>
+                {(() => {
+                  const createPoolCur = accountById.get(holdingAccountId)?.currencyCode || currency;
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/20 space-y-1.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-black text-teal-700 dark:text-teal-300">
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span>Exact Cent Reconciliation Preview</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Per-slot total ({cyclesTotal} cycles):</span>
+                        <span className="font-bold font-mono">
+                          {formatCurrency(createPreview.perSlotTotalCents / 100, createPoolCur)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Friends&apos; total deposit:</span>
+                        <span className="font-bold font-mono">
+                          {formatCurrency(createPreview.friendsAnnualTotalCents / 100, createPoolCur)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">My total share:</span>
+                        <span className="font-bold font-mono">
+                          {formatCurrency(createPreview.userAnnualTotalCents / 100, createPoolCur)}
+                        </span>
+                      </div>
+                      <div className="pt-1 border-t border-teal-500/20 text-[11px] text-muted-foreground">
+                        {createPreview.hasAlternatingSplit ? (
+                          <span>
+                            Monthly split alternates{" "}
+                            <strong className="text-foreground">
+                              {formatCurrency(createPreview.oddCycleUserCents / 100, createPoolCur)} /{" "}
+                              {formatCurrency(createPreview.evenCycleUserCents / 100, createPoolCur)}
+                            </strong>{" "}
+                            (me) and{" "}
+                            <strong className="text-foreground">
+                              {formatCurrency(createPreview.oddCycleFriendsCents / 100, createPoolCur)} /{" "}
+                              {formatCurrency(createPreview.evenCycleFriendsCents / 100, createPoolCur)}
+                            </strong>{" "}
+                            (friends) to reconcile exact {formatCurrency(createPreview.totalPoolCostCents / 100, createPoolCur)}.
+                          </span>
+                        ) : (
+                          <span>
+                            Monthly split:{" "}
+                            <strong className="text-foreground">
+                              {formatCurrency(createPreview.oddCycleUserCents / 100, createPoolCur)}
+                            </strong>{" "}
+                            (me) +{" "}
+                            <strong className="text-foreground">
+                              {formatCurrency(createPreview.oddCycleFriendsCents / 100, createPoolCur)}
+                            </strong>{" "}
+                            (friends).
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <button
                   type="button"
@@ -1548,7 +1578,9 @@ export default function SharedPoolsPage() {
 
       {/* ─── LOG MONTHLY BILLING CYCLE MODAL ────────────────────────────────── */}
       <AnimatePresence>
-        {cycleModal && cycleModalSplit && (
+        {cycleModal && cycleModalSplit && (() => {
+          const cyclePoolCur = accountById.get(cycleModal.pool.holdingAccountId)?.currencyCode || currency;
+          return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
             <motion.div
               initial={{ y: 30, opacity: 0 }}
@@ -1581,19 +1613,19 @@ export default function SharedPoolsPage() {
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">My Personal Expense:</span>
                   <span className="font-black text-rose-500">
-                    {formatCurrency(cycleModalSplit.userShareCents / 100)}
+                    {formatCurrency(cycleModalSplit.userShareCents / 100, cyclePoolCur)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Friends&apos; Pool Drawdown:</span>
                   <span className="font-black text-teal-600 dark:text-teal-400">
-                    {formatCurrency(cycleModalSplit.friendsShareCents / 100)}
+                    {formatCurrency(cycleModalSplit.friendsShareCents / 100, cyclePoolCur)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-1 border-t border-border/40">
                   <span className="font-bold text-foreground">Total Card / Bill Charge:</span>
                   <span className="font-black text-foreground">
-                    {formatCurrency(cycleModalSplit.cycleCostCents / 100)}
+                    {formatCurrency(cycleModalSplit.cycleCostCents / 100, cyclePoolCur)}
                   </span>
                 </div>
               </div>
@@ -1603,7 +1635,7 @@ export default function SharedPoolsPage() {
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
                     Friends&apos; reserve is short by{" "}
-                    {formatCurrency(cycleModalSplit.shortfallCents / 100)}. The uncovered amount is
+                    {formatCurrency(cycleModalSplit.shortfallCents / 100, cyclePoolCur)}. The uncovered amount is
                     absorbed into your personal share until friends top up.
                   </span>
                 </div>
@@ -1656,7 +1688,8 @@ export default function SharedPoolsPage() {
               </button>
             </motion.div>
           </div>
-        )}
+          );
+        })()}
       </AnimatePresence>
 
       {/* ─── EDIT COST (PRICE HIKE) MODAL ───────────────────────────────────── */}

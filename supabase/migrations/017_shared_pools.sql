@@ -3,10 +3,10 @@
 -- Universal Expense Tracker — Release v3.6.0
 -- ============================================================================
 -- OBJECTIVES:
---   1. Create `shared_pools`, `shared_pool_members`, and `shared_pool_cycles`
---      tables with strict RLS (`auth.uid() = user_id`), composite FKs to
---      `user_accounts (id, user_id) ON DELETE RESTRICT`, and non-negative
---      reserve CHECK constraints.
+--   1. Create `shared_pools`, `shared_pool_members`, `shared_pool_cycles`, and
+--      `shared_pool_operations` tables with strict RLS (`auth.uid() = user_id`),
+--      composite FKs to `user_accounts (id, user_id) ON DELETE RESTRICT`, and
+--      non-negative reserve CHECK constraints.
 --   2. Add minimal additive columns (`pool_id`, `pool_entry_type`) and partial
 --      index to `public.transactions` while preserving Migration 014 keyset
 --      pagination and Migration 015 delta-sync `updated_at` triggers.
@@ -15,8 +15,10 @@
 --        - `record_pool_member_payment`
 --        - `record_pool_self_prefund`
 --        - `log_shared_pool_cycle` (exact integer-cent split + final-cycle settle)
---        - `undo_last_shared_pool_cycle` (exact reserve restore + 013 debt guard)
+--        - `undo_last_shared_pool_cycle` (exact reserve restore + statement/debt guard)
 --        - `update_shared_pool_cost` (mid-year price hike support)
+--        - `delete_shared_pool` (safe empty-pool deletion)
+--        - `clear_all_user_ledger_data` (atomic Clear Data cleanup)
 --   4. Update `check_account_dependencies` so accounts linked to pools or
 --      holding active pool reserves cannot be deleted accidentally.
 --   5. Strictly revoke PUBLIC/anon EXECUTE privileges and grant only to
@@ -162,7 +164,28 @@ CREATE POLICY "Strict isolation for shared_pool_cycles" ON public.shared_pool_cy
 CREATE INDEX IF NOT EXISTS idx_shared_pool_cycles_user_pool
     ON public.shared_pool_cycles (user_id, pool_id, cycle_number DESC);
 
--- 2d. Extend `public.transactions` additively
+-- 2d. `public.shared_pool_operations` (Idempotency registry for all pool writes)
+CREATE TABLE IF NOT EXISTS public.shared_pool_operations (
+    operation_id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    pool_id UUID NOT NULL,
+    op_type VARCHAR(30) NOT NULL
+        CHECK (op_type IN ('member_payment', 'self_prefund', 'log_cycle')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_shared_pool_operations_pool FOREIGN KEY (pool_id, user_id)
+        REFERENCES public.shared_pools (id, user_id) ON DELETE CASCADE
+);
+
+ALTER TABLE public.shared_pool_operations ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Strict isolation for shared_pool_operations" ON public.shared_pool_operations;
+CREATE POLICY "Strict isolation for shared_pool_operations" ON public.shared_pool_operations
+    FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+CREATE INDEX IF NOT EXISTS idx_shared_pool_operations_user_pool
+    ON public.shared_pool_operations (user_id, pool_id, created_at DESC);
+
+-- 2e. Extend `public.transactions` additively
 ALTER TABLE public.transactions
     ADD COLUMN IF NOT EXISTS pool_id UUID DEFAULT NULL;
 
@@ -217,7 +240,9 @@ SET search_path = public, auth
 AS $$
 DECLARE
     v_user_id UUID;
-    v_existing_tx RECORD;
+    v_existing_op RECORD;
+    v_existing_tx_json JSONB := NULL;
+    v_member_json JSONB := NULL;
     v_pool RECORD;
     v_member RECORD;
     v_holding_name TEXT;
@@ -233,29 +258,11 @@ BEGIN
         RAISE EXCEPTION 'UNAUTHENTICATED: Authentication required' USING ERRCODE = '42501';
     END IF;
 
-    -- Idempotency check
-    SELECT * INTO v_existing_tx
-    FROM public.transactions
-    WHERE id = p_operation_id AND user_id = v_user_id;
-
-    IF FOUND THEN
-        SELECT * INTO v_pool FROM public.shared_pools WHERE id = p_pool_id AND user_id = v_user_id;
-        SELECT * INTO v_member FROM public.shared_pool_members WHERE id = p_member_id AND user_id = v_user_id;
-        RETURN jsonb_build_object(
-            'success', true,
-            'already_processed', true,
-            'pool', to_jsonb(v_pool),
-            'member', to_jsonb(v_member),
-            'transaction', to_jsonb(v_existing_tx)
-        );
+    IF p_operation_id IS NULL THEN
+        RAISE EXCEPTION 'INVALID_OPERATION_ID: Operation ID is required' USING ERRCODE = '22023';
     END IF;
 
-    v_amount := ROUND(p_amount::numeric, 2);
-    IF v_amount IS NULL OR v_amount <= 0.00 THEN
-        RAISE EXCEPTION 'INVALID_AMOUNT: Member deposit must be strictly positive' USING ERRCODE = '22023';
-    END IF;
-
-    -- Lock pool row
+    -- Lock pool row FIRST (Fix #6 deterministic lock ordering)
     SELECT * INTO v_pool
     FROM public.shared_pools
     WHERE id = p_pool_id AND user_id = v_user_id
@@ -263,6 +270,59 @@ BEGIN
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'POOL_NOT_FOUND: Shared pool not found or access denied' USING ERRCODE = '22023';
+    END IF;
+
+    -- Idempotency check AFTER acquiring pool lock and BEFORE checking completed status
+    SELECT user_id, pool_id, op_type INTO v_existing_op
+    FROM public.shared_pool_operations
+    WHERE operation_id = p_operation_id;
+
+    IF FOUND THEN
+        IF v_existing_op.user_id <> v_user_id
+           OR v_existing_op.pool_id <> p_pool_id
+           OR v_existing_op.op_type <> 'member_payment' THEN
+            RAISE EXCEPTION 'OPERATION_CONFLICT: Operation ID already used for another operation' USING ERRCODE = '22023';
+        END IF;
+
+        SELECT to_jsonb(t) INTO v_existing_tx_json
+        FROM public.transactions t
+        WHERE t.id = p_operation_id AND t.user_id = v_user_id;
+
+        SELECT to_jsonb(m) INTO v_member_json
+        FROM public.shared_pool_members m
+        WHERE m.id = p_member_id AND m.user_id = v_user_id;
+
+        RETURN jsonb_build_object(
+            'success', true,
+            'already_processed', true,
+            'pool', to_jsonb(v_pool),
+            'member', v_member_json,
+            'transaction', v_existing_tx_json
+        );
+    END IF;
+
+    -- Backward-compatible idempotency check against transactions
+    SELECT to_jsonb(t) INTO v_existing_tx_json
+    FROM public.transactions t
+    WHERE t.id = p_operation_id AND t.user_id = v_user_id;
+
+    IF v_existing_tx_json IS NOT NULL THEN
+        SELECT to_jsonb(m) INTO v_member_json
+        FROM public.shared_pool_members m
+        WHERE m.id = p_member_id AND m.user_id = v_user_id;
+
+        RETURN jsonb_build_object(
+            'success', true,
+            'already_processed', true,
+            'pool', to_jsonb(v_pool),
+            'member', v_member_json,
+            'transaction', v_existing_tx_json
+        );
+    END IF;
+
+    v_amount := ROUND(p_amount::numeric, 2);
+    IF v_amount IS NULL OR v_amount <= 0.00 THEN
+        RAISE EXCEPTION 'INVALID_AMOUNT: Member deposit must be strictly positive' USING ERRCODE = '22023';
     END IF;
 
     IF v_pool.status = 'completed' THEN
@@ -299,7 +359,10 @@ BEGIN
         RAISE EXCEPTION 'INVALID_MEMBER: Use record_pool_self_prefund for self contributions' USING ERRCODE = '22023';
     END IF;
 
-    v_pay_ts := COALESCE(p_payment_date, CURRENT_DATE)::timestamptz;
+    INSERT INTO public.shared_pool_operations (operation_id, user_id, pool_id, op_type)
+    VALUES (p_operation_id, v_user_id, p_pool_id, 'member_payment');
+
+    v_pay_ts := (COALESCE(p_payment_date, CURRENT_DATE)::timestamp AT TIME ZONE 'UTC') + INTERVAL '12 hours';
     v_tx_note := COALESCE(
         NULLIF(TRIM(p_note), ''),
         v_pool.name || ' — ' || v_member.member_name || ' upfront deposit'
@@ -370,7 +433,9 @@ SET search_path = public, auth
 AS $$
 DECLARE
     v_user_id UUID;
-    v_existing_tx RECORD;
+    v_existing_op RECORD;
+    v_existing_tx_json JSONB := NULL;
+    v_member_json JSONB := NULL;
     v_pool RECORD;
     v_member RECORD;
     v_source_name TEXT;
@@ -391,28 +456,11 @@ BEGIN
         RAISE EXCEPTION 'UNAUTHENTICATED: Authentication required' USING ERRCODE = '42501';
     END IF;
 
-    -- Idempotency check (for external transfer prefunds)
-    SELECT * INTO v_existing_tx
-    FROM public.transactions
-    WHERE id = p_operation_id AND user_id = v_user_id;
-
-    IF FOUND THEN
-        SELECT * INTO v_pool FROM public.shared_pools WHERE id = p_pool_id AND user_id = v_user_id;
-        SELECT * INTO v_member FROM public.shared_pool_members WHERE pool_id = p_pool_id AND user_id = v_user_id AND is_self = TRUE LIMIT 1;
-        RETURN jsonb_build_object(
-            'success', true,
-            'already_processed', true,
-            'pool', to_jsonb(v_pool),
-            'member', to_jsonb(v_member),
-            'transaction', to_jsonb(v_existing_tx)
-        );
+    IF p_operation_id IS NULL THEN
+        RAISE EXCEPTION 'INVALID_OPERATION_ID: Operation ID is required' USING ERRCODE = '22023';
     END IF;
 
-    v_amount := ROUND(p_amount::numeric, 2);
-    IF v_amount IS NULL OR v_amount <= 0.00 THEN
-        RAISE EXCEPTION 'INVALID_AMOUNT: Prefund amount must be strictly positive' USING ERRCODE = '22023';
-    END IF;
-
+    -- Lock pool row FIRST (Fix #6 deterministic lock ordering)
     SELECT * INTO v_pool
     FROM public.shared_pools
     WHERE id = p_pool_id AND user_id = v_user_id
@@ -420,6 +468,61 @@ BEGIN
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'POOL_NOT_FOUND: Shared pool not found or access denied' USING ERRCODE = '22023';
+    END IF;
+
+    -- Idempotency check via shared_pool_operations (covers both external transfers & same-account earmarks)
+    SELECT user_id, pool_id, op_type INTO v_existing_op
+    FROM public.shared_pool_operations
+    WHERE operation_id = p_operation_id;
+
+    IF FOUND THEN
+        IF v_existing_op.user_id <> v_user_id
+           OR v_existing_op.pool_id <> p_pool_id
+           OR v_existing_op.op_type <> 'self_prefund' THEN
+            RAISE EXCEPTION 'OPERATION_CONFLICT: Operation ID already used for another operation' USING ERRCODE = '22023';
+        END IF;
+
+        SELECT to_jsonb(t) INTO v_existing_tx_json
+        FROM public.transactions t
+        WHERE t.id = p_operation_id AND t.user_id = v_user_id;
+
+        SELECT to_jsonb(m) INTO v_member_json
+        FROM public.shared_pool_members m
+        WHERE m.pool_id = p_pool_id AND m.user_id = v_user_id AND m.is_self = TRUE
+        LIMIT 1;
+
+        RETURN jsonb_build_object(
+            'success', true,
+            'already_processed', true,
+            'pool', to_jsonb(v_pool),
+            'member', v_member_json,
+            'transaction', v_existing_tx_json
+        );
+    END IF;
+
+    -- Backward-compatible check against transactions
+    SELECT to_jsonb(t) INTO v_existing_tx_json
+    FROM public.transactions t
+    WHERE t.id = p_operation_id AND t.user_id = v_user_id;
+
+    IF v_existing_tx_json IS NOT NULL THEN
+        SELECT to_jsonb(m) INTO v_member_json
+        FROM public.shared_pool_members m
+        WHERE m.pool_id = p_pool_id AND m.user_id = v_user_id AND m.is_self = TRUE
+        LIMIT 1;
+
+        RETURN jsonb_build_object(
+            'success', true,
+            'already_processed', true,
+            'pool', to_jsonb(v_pool),
+            'member', v_member_json,
+            'transaction', v_existing_tx_json
+        );
+    END IF;
+
+    v_amount := ROUND(p_amount::numeric, 2);
+    IF v_amount IS NULL OR v_amount <= 0.00 THEN
+        RAISE EXCEPTION 'INVALID_AMOUNT: Prefund amount must be strictly positive' USING ERRCODE = '22023';
     END IF;
 
     IF v_pool.status = 'completed' THEN
@@ -459,6 +562,10 @@ BEGIN
         RAISE EXCEPTION 'INVALID_HOLDING_ACCOUNT: Holding account not found or archived' USING ERRCODE = '22023';
     END IF;
 
+    IF v_holding_kind IN ('credit_card', 'investment') THEN
+        RAISE EXCEPTION 'INVALID_HOLDING_ACCOUNT: Holding account must be a liquid cash/bank/ewallet/savings account' USING ERRCODE = '22023';
+    END IF;
+
     IF UPPER(v_source_currency) <> UPPER(v_holding_currency) THEN
         RAISE EXCEPTION 'CURRENCY_MISMATCH: Source account currency (%) must match holding account currency (%).',
             v_source_currency, v_holding_currency USING ERRCODE = '22023';
@@ -471,18 +578,10 @@ BEGIN
     LIMIT 1
     FOR UPDATE;
 
-    -- Same-account earmark guard: idempotency when already earmarked via member row
-    IF p_source_account_id = v_pool.holding_account_id AND FOUND AND v_member.transaction_id = p_operation_id THEN
-        RETURN jsonb_build_object(
-            'success', true,
-            'already_processed', true,
-            'pool', to_jsonb(v_pool),
-            'member', to_jsonb(v_member),
-            'transaction', NULL
-        );
-    END IF;
+    INSERT INTO public.shared_pool_operations (operation_id, user_id, pool_id, op_type)
+    VALUES (p_operation_id, v_user_id, p_pool_id, 'self_prefund');
 
-    v_pay_ts := COALESCE(p_payment_date, CURRENT_DATE)::timestamptz;
+    v_pay_ts := (COALESCE(p_payment_date, CURRENT_DATE)::timestamp AT TIME ZONE 'UTC') + INTERVAL '12 hours';
     v_tx_note := COALESCE(NULLIF(TRIM(p_note), ''), v_pool.name || ' — My prefund');
 
     IF p_source_account_id <> v_pool.holding_account_id THEN
@@ -557,7 +656,9 @@ SET search_path = public, auth
 AS $$
 DECLARE
     v_user_id UUID;
+    v_existing_op RECORD;
     v_existing_cycle RECORD;
+    v_cycle_json JSONB := NULL;
     v_pool RECORD;
     v_billing_name TEXT;
     v_billing_kind TEXT;
@@ -590,13 +691,60 @@ BEGIN
         RAISE EXCEPTION 'UNAUTHENTICATED: Authentication required' USING ERRCODE = '42501';
     END IF;
 
-    -- Idempotency check
+    IF p_operation_id IS NULL THEN
+        RAISE EXCEPTION 'INVALID_OPERATION_ID: Operation ID is required' USING ERRCODE = '22023';
+    END IF;
+
+    -- Lock pool row FIRST (Fix #6 deterministic lock ordering)
+    SELECT * INTO v_pool
+    FROM public.shared_pools
+    WHERE id = p_pool_id AND user_id = v_user_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'POOL_NOT_FOUND: Shared pool not found or access denied' USING ERRCODE = '22023';
+    END IF;
+
+    -- Idempotency check via shared_pool_operations AFTER pool lock and BEFORE completed check
+    SELECT user_id, pool_id, op_type INTO v_existing_op
+    FROM public.shared_pool_operations
+    WHERE operation_id = p_operation_id;
+
+    IF FOUND THEN
+        IF v_existing_op.user_id <> v_user_id
+           OR v_existing_op.pool_id <> p_pool_id
+           OR v_existing_op.op_type <> 'log_cycle' THEN
+            RAISE EXCEPTION 'OPERATION_CONFLICT: Operation ID already used for another operation' USING ERRCODE = '22023';
+        END IF;
+
+        SELECT * INTO v_existing_cycle
+        FROM public.shared_pool_cycles
+        WHERE id = p_operation_id AND user_id = v_user_id;
+
+        IF FOUND THEN
+            v_cycle_json := to_jsonb(v_existing_cycle);
+            SELECT COALESCE(jsonb_agg(to_jsonb(t)), '[]'::jsonb) INTO v_txs
+            FROM public.transactions t
+            WHERE t.user_id = v_user_id
+              AND t.id IN (v_existing_cycle.personal_tx_id, v_existing_cycle.drawdown_tx_id)
+              AND t.deleted_at IS NULL;
+        END IF;
+
+        RETURN jsonb_build_object(
+            'success', true,
+            'already_processed', true,
+            'pool', to_jsonb(v_pool),
+            'cycle', v_cycle_json,
+            'transactions', v_txs
+        );
+    END IF;
+
+    -- Backward-compatible idempotency check against shared_pool_cycles
     SELECT * INTO v_existing_cycle
     FROM public.shared_pool_cycles
     WHERE id = p_operation_id AND user_id = v_user_id;
 
     IF FOUND THEN
-        SELECT * INTO v_pool FROM public.shared_pools WHERE id = p_pool_id AND user_id = v_user_id;
         SELECT COALESCE(jsonb_agg(to_jsonb(t)), '[]'::jsonb) INTO v_txs
         FROM public.transactions t
         WHERE t.user_id = v_user_id
@@ -610,16 +758,6 @@ BEGIN
             'cycle', to_jsonb(v_existing_cycle),
             'transactions', v_txs
         );
-    END IF;
-
-    -- Lock pool row
-    SELECT * INTO v_pool
-    FROM public.shared_pools
-    WHERE id = p_pool_id AND user_id = v_user_id
-    FOR UPDATE;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'POOL_NOT_FOUND: Shared pool not found or access denied' USING ERRCODE = '22023';
     END IF;
 
     IF v_pool.status = 'completed' OR v_pool.cycles_completed >= v_pool.cycles_total THEN
@@ -646,6 +784,9 @@ BEGIN
     IF v_cycle_cost IS NULL OR v_cycle_cost <= 0.00 THEN
         RAISE EXCEPTION 'INVALID_AMOUNT: Cycle cost must be strictly positive' USING ERRCODE = '22023';
     END IF;
+
+    INSERT INTO public.shared_pool_operations (operation_id, user_id, pool_id, op_type)
+    VALUES (p_operation_id, v_user_id, p_pool_id, 'log_cycle');
 
     -- Exact integer-cent cumulative floor split (matches TypeScript engine)
     v_cycle_cents := ROUND(v_cycle_cost * 100)::BIGINT;
@@ -680,7 +821,7 @@ BEGIN
     END IF;
 
     v_bill_date := COALESCE(p_billing_date, CURRENT_DATE);
-    v_bill_ts := v_bill_date::timestamptz;
+    v_bill_ts := (v_bill_date::timestamp AT TIME ZONE 'UTC') + INTERVAL '12 hours';
     v_custom_note := NULLIF(TRIM(p_note), '');
 
     -- Transaction 1: User's personal expense share (counts in Expenses, Analytics & Velocity)
@@ -751,7 +892,7 @@ BEGIN
     SET cycles_completed = v_cycle_num,
         friends_reserve_balance = ((v_friends_reserve_cents - v_friends_deduct_cents)::numeric / 100.0),
         user_prefund_balance = ((v_user_prefund_cents - v_user_prefund_deduct_cents)::numeric / 100.0),
-        last_billed_at = NOW(),
+        last_billed_at = GREATEST(COALESCE(last_billed_at, v_bill_ts), v_bill_ts),
         status = CASE
             WHEN v_cycle_num >= cycles_total THEN 'completed'
             ELSE 'active'
@@ -792,6 +933,7 @@ DECLARE
     v_new_friends_reserve NUMERIC(14, 2);
     v_new_user_prefund NUMERIC(14, 2);
     v_prev_billed TIMESTAMPTZ;
+    v_all_funded BOOLEAN := FALSE;
 BEGIN
     v_user_id := auth.uid();
     IF v_user_id IS NULL THEN
@@ -823,20 +965,20 @@ BEGIN
         RAISE EXCEPTION 'NO_CYCLES_TO_UNDO: No logged cycles exist to undo for this pool.' USING ERRCODE = '22023';
     END IF;
 
-    -- Safeguard 1: Check if cycle transactions are linked to a settled credit card statement
-    SELECT EXISTS (
-        SELECT 1
-        FROM public.transactions t
-        JOIN public.credit_card_statements s
-          ON s.id = t.statement_id AND s.user_id = v_user_id
-        WHERE t.user_id = v_user_id
-          AND t.id IN (v_cycle.personal_tx_id, v_cycle.drawdown_tx_id)
-          AND s.is_settled = TRUE
-    ) INTO v_in_settled_stmt;
+    -- Safeguard 1: Block undo if a credit card statement closed on or after this cycle's billing_date
+    IF v_billing_kind = 'credit_card' THEN
+        SELECT EXISTS (
+            SELECT 1
+            FROM public.credit_card_statements s
+            WHERE s.user_id = v_user_id
+              AND s.account_id = v_pool.billing_account_id
+              AND s.statement_date >= v_cycle.billing_date
+        ) INTO v_in_settled_stmt;
 
-    IF v_in_settled_stmt THEN
-        RAISE EXCEPTION 'CYCLE_IN_SETTLED_STATEMENT: Cannot undo Cycle % because it belongs to an already settled credit card statement.',
-            v_cycle.cycle_number USING ERRCODE = '22023';
+        IF v_in_settled_stmt THEN
+            RAISE EXCEPTION 'CYCLE_IN_STATEMENT: Cannot undo Cycle % because a credit card statement has already closed on or after %.',
+                v_cycle.cycle_number, v_cycle.billing_date USING ERRCODE = '22023';
+        END IF;
     END IF;
 
     -- Safeguard 2 (013 compatibility): Ensure removing this cycle does not push a credit card into negative debt / overpaid state
@@ -881,15 +1023,22 @@ BEGIN
     DELETE FROM public.shared_pool_cycles
     WHERE id = v_cycle.id AND user_id = v_user_id;
 
+    -- Soft-delete cycle transactions and detach pool_id (keep pool_entry_type for audit)
     IF array_length(v_deleted_tx_ids, 1) > 0 THEN
         UPDATE public.transactions
-        SET deleted_at = NOW()
+        SET deleted_at = NOW(),
+            pool_id = NULL
         WHERE user_id = v_user_id
           AND id = ANY(v_deleted_tx_ids)
           AND deleted_at IS NULL;
     END IF;
 
-    SELECT MAX(created_at) INTO v_prev_billed
+    -- Restore last_billed_at from MAX(billing_date) anchored at UTC noon (or NULL if none remain)
+    SELECT CASE
+        WHEN MAX(billing_date) IS NOT NULL
+        THEN (MAX(billing_date)::timestamp AT TIME ZONE 'UTC') + INTERVAL '12 hours'
+        ELSE NULL
+    END INTO v_prev_billed
     FROM public.shared_pool_cycles
     WHERE pool_id = p_pool_id AND user_id = v_user_id;
 
@@ -897,13 +1046,24 @@ BEGIN
     v_new_friends_reserve := ROUND((v_pool.friends_reserve_balance + v_cycle.friends_reserve_deducted)::numeric, 2);
     v_new_user_prefund := ROUND((v_pool.user_prefund_balance + v_cycle.user_prefund_deducted)::numeric, 2);
 
+    IF v_new_cycles_completed = 0 THEN
+        SELECT NOT EXISTS (
+            SELECT 1
+            FROM public.shared_pool_members m
+            WHERE m.pool_id = p_pool_id
+              AND m.user_id = v_user_id
+              AND (m.is_self = FALSE OR v_pool.funding_mode = 'full_prefund')
+              AND m.paid_amount < (m.expected_amount - 0.005)
+        ) INTO v_all_funded;
+    END IF;
+
     UPDATE public.shared_pools
     SET cycles_completed = v_new_cycles_completed,
         friends_reserve_balance = v_new_friends_reserve,
         user_prefund_balance = v_new_user_prefund,
         last_billed_at = v_prev_billed,
         status = CASE
-            WHEN v_new_cycles_completed = 0 AND v_new_friends_reserve = 0 AND v_new_user_prefund = 0 THEN 'collecting'
+            WHEN v_new_cycles_completed = 0 AND NOT v_all_funded THEN 'collecting'
             ELSE 'active'
         END,
         updated_at = NOW()
@@ -959,6 +1119,10 @@ BEGIN
         RAISE EXCEPTION 'POOL_NOT_FOUND: Shared pool not found or access denied' USING ERRCODE = '22023';
     END IF;
 
+    IF v_pool.status = 'completed' THEN
+        RAISE EXCEPTION 'POOL_COMPLETED: Cannot update cycle cost on a completed pool' USING ERRCODE = '22023';
+    END IF;
+
     UPDATE public.shared_pools
     SET total_cycle_cost = v_new_cost,
         updated_at = NOW()
@@ -994,7 +1158,104 @@ BEGIN
 END;
 $$;
 
--- 3f. Update check_account_dependencies to guard accounts linked to Shared Pools / active reserves
+-- 3f. delete_shared_pool (Safe deletion of empty pool even after undone cycles)
+CREATE OR REPLACE FUNCTION public.delete_shared_pool(
+    p_pool_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+    v_user_id UUID;
+    v_pool RECORD;
+    v_has_active_data BOOLEAN := FALSE;
+BEGIN
+    v_user_id := auth.uid();
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'UNAUTHENTICATED: Authentication required' USING ERRCODE = '42501';
+    END IF;
+
+    SELECT * INTO v_pool
+    FROM public.shared_pools
+    WHERE id = p_pool_id AND user_id = v_user_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'POOL_NOT_FOUND: Shared pool not found or access denied' USING ERRCODE = '22023';
+    END IF;
+
+    v_has_active_data := (
+        v_pool.cycles_completed > 0
+        OR v_pool.friends_reserve_balance > 0
+        OR v_pool.user_prefund_balance > 0
+        OR EXISTS (
+            SELECT 1 FROM public.shared_pool_cycles
+            WHERE pool_id = p_pool_id AND user_id = v_user_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.shared_pool_members
+            WHERE pool_id = p_pool_id AND user_id = v_user_id AND paid_amount > 0
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.transactions
+            WHERE pool_id = p_pool_id AND user_id = v_user_id AND deleted_at IS NULL
+        )
+    );
+
+    IF v_has_active_data THEN
+        RAISE EXCEPTION 'POOL_NOT_EMPTY: Cannot delete a shared pool with recorded deposits, reserves, or active transactions.'
+            USING ERRCODE = '22023';
+    END IF;
+
+    -- Detach any soft-deleted historical rows before removing pool (preserve pool_entry_type for audit)
+    UPDATE public.transactions
+    SET pool_id = NULL
+    WHERE pool_id = p_pool_id
+      AND user_id = v_user_id
+      AND deleted_at IS NOT NULL;
+
+    DELETE FROM public.shared_pools
+    WHERE id = p_pool_id AND user_id = v_user_id;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'deleted_pool_id', p_pool_id
+    );
+END;
+$$;
+
+-- 3g. clear_all_user_ledger_data (Atomic Clear All Data in FK-safe order)
+CREATE OR REPLACE FUNCTION public.clear_all_user_ledger_data()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+    v_user_id UUID;
+BEGIN
+    v_user_id := auth.uid();
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'UNAUTHENTICATED: Authentication required' USING ERRCODE = '42501';
+    END IF;
+
+    DELETE FROM public.credit_card_payment_allocations WHERE user_id = v_user_id;
+    DELETE FROM public.credit_card_payments WHERE user_id = v_user_id;
+    DELETE FROM public.credit_card_cashback_records WHERE user_id = v_user_id;
+    DELETE FROM public.credit_card_statements WHERE user_id = v_user_id;
+    DELETE FROM public.shared_pool_cycles WHERE user_id = v_user_id;
+    DELETE FROM public.shared_pool_members WHERE user_id = v_user_id;
+    DELETE FROM public.shared_pool_operations WHERE user_id = v_user_id;
+    DELETE FROM public.transactions WHERE user_id = v_user_id;
+    DELETE FROM public.shared_pools WHERE user_id = v_user_id;
+
+    RETURN jsonb_build_object('success', true);
+END;
+$$;
+
+-- 3h. Update check_account_dependencies to guard accounts linked to Shared Pools / active reserves
 CREATE OR REPLACE FUNCTION public.check_account_dependencies(
     p_account_id UUID
 )
@@ -1059,7 +1320,7 @@ BEGIN
     FROM public.shared_pools
     WHERE user_id = v_user_id
       AND holding_account_id = p_account_id
-      AND status <> 'completed';
+      AND (status <> 'completed' OR (friends_reserve_balance + user_prefund_balance) > 0);
 
     v_has_dependencies := (
         v_tx_count > 0
@@ -1105,6 +1366,12 @@ GRANT EXECUTE ON FUNCTION public.undo_last_shared_pool_cycle(UUID) TO authentica
 REVOKE ALL ON FUNCTION public.update_shared_pool_cost(UUID, NUMERIC, BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_shared_pool_cost(UUID, NUMERIC, BOOLEAN) TO authenticated, service_role;
 
+REVOKE ALL ON FUNCTION public.delete_shared_pool(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.delete_shared_pool(UUID) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.clear_all_user_ledger_data() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.clear_all_user_ledger_data() TO authenticated, service_role;
+
 REVOKE ALL ON FUNCTION public.check_account_dependencies(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.check_account_dependencies(UUID) TO authenticated, service_role;
 
@@ -1115,7 +1382,7 @@ GRANT EXECUTE ON FUNCTION public.check_account_dependencies(UUID) TO authenticat
 --   SELECT tablename, rowsecurity
 --   FROM pg_tables
 --   WHERE schemaname = 'public'
---     AND tablename IN ('shared_pools', 'shared_pool_members', 'shared_pool_cycles');
+--     AND tablename IN ('shared_pools', 'shared_pool_members', 'shared_pool_cycles', 'shared_pool_operations');
 --
 -- B. Verify transactions additive columns and partial index:
 --   SELECT column_name, data_type
@@ -1136,6 +1403,8 @@ GRANT EXECUTE ON FUNCTION public.check_account_dependencies(UUID) TO authenticat
 --       'log_shared_pool_cycle',
 --       'undo_last_shared_pool_cycle',
 --       'update_shared_pool_cost',
+--       'delete_shared_pool',
+--       'clear_all_user_ledger_data',
 --       'check_account_dependencies'
 --     )
 --   ORDER BY routine_name, grantee;
@@ -1144,6 +1413,8 @@ GRANT EXECUTE ON FUNCTION public.check_account_dependencies(UUID) TO authenticat
 -- ----------------------------------------------------------------------------
 -- SECTION 6: SAFE ROLLBACK SCRIPT (Execute only if reverting Migration 017)
 -- ----------------------------------------------------------------------------
+--   DROP FUNCTION IF EXISTS public.clear_all_user_ledger_data();
+--   DROP FUNCTION IF EXISTS public.delete_shared_pool(UUID);
 --   DROP FUNCTION IF EXISTS public.update_shared_pool_cost(UUID, NUMERIC, BOOLEAN);
 --   DROP FUNCTION IF EXISTS public.undo_last_shared_pool_cycle(UUID);
 --   DROP FUNCTION IF EXISTS public.log_shared_pool_cycle(UUID, UUID, DATE, NUMERIC, TEXT);
@@ -1154,6 +1425,7 @@ GRANT EXECUTE ON FUNCTION public.check_account_dependencies(UUID) TO authenticat
 --   ALTER TABLE public.transactions DROP CONSTRAINT IF EXISTS chk_transactions_pool_entry_type;
 --   ALTER TABLE public.transactions DROP COLUMN IF EXISTS pool_entry_type;
 --   ALTER TABLE public.transactions DROP COLUMN IF EXISTS pool_id;
+--   DROP TABLE IF EXISTS public.shared_pool_operations;
 --   DROP TABLE IF EXISTS public.shared_pool_cycles;
 --   DROP TABLE IF EXISTS public.shared_pool_members;
 --   DROP TABLE IF EXISTS public.shared_pools;

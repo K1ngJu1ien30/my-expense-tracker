@@ -119,6 +119,8 @@ function isNetworkFailureError(error: { code?: string; message?: string } | null
   );
 }
 
+const isMissingColumnError = (code?: string) => code === "42703" || code === "PGRST204";
+
 export function useMoneyState(deps: MoneyStateDeps) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
@@ -261,8 +263,8 @@ export function useMoneyState(deps: MoneyStateDeps) {
             return;
           }
 
-          // Schema resilience: migration 007 columns not yet present (42703)
-          if (error?.code === "42703") {
+          // Schema resilience: migration 007/017 columns not yet present (42703 / PGRST204)
+          if (isMissingColumnError(error?.code)) {
             console.warn("[addTransaction] Column undefined in cloud table — retrying with base schema:", error.message);
             const fallbackPayload: Record<string, unknown> = { ...optimisticTx };
             delete fallbackPayload.credit_card_tx_type;
@@ -411,7 +413,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
             continue;
           }
 
-          if (error?.code === "42703") {
+          if (isMissingColumnError(error?.code)) {
             const fallback = payloads.map(p => {
               const copy: Record<string, unknown> = { ...p };
               delete copy.credit_card_tx_type;
@@ -489,11 +491,16 @@ export function useMoneyState(deps: MoneyStateDeps) {
           (cleanPatch.account !== undefined && cleanPatch.account !== previousTx.account) ||
           (cleanPatch.account_id !== undefined && cleanPatch.account_id !== previousTx.account_id) ||
           (cleanPatch.to_account !== undefined && cleanPatch.to_account !== previousTx.to_account) ||
-          (cleanPatch.to_account_id !== undefined && cleanPatch.to_account_id !== previousTx.to_account_id);
+          (cleanPatch.to_account_id !== undefined && cleanPatch.to_account_id !== previousTx.to_account_id) ||
+          (cleanPatch.status !== undefined && cleanPatch.status !== previousTx.status) ||
+          (cleanPatch.pool_id !== undefined && cleanPatch.pool_id !== previousTx.pool_id) ||
+          (cleanPatch.pool_entry_type !== undefined && cleanPatch.pool_entry_type !== previousTx.pool_entry_type) ||
+          (cleanPatch.credit_card_tx_type !== undefined && cleanPatch.credit_card_tx_type !== previousTx.credit_card_tx_type) ||
+          (cleanPatch.deleted_at !== undefined && cleanPatch.deleted_at !== previousTx.deleted_at);
         if (changesCoreLedgerField) {
           return {
             success: false,
-            error: "Shared Pool transactions cannot change amount, account, or type here. Manage or undo them in Hub → Shared Pools.",
+            error: "Shared Pool transactions cannot change amount, account, type, status, or pool metadata here. Manage or undo them in Hub → Shared Pools.",
           };
         }
         if (
@@ -582,7 +589,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
             return;
           }
 
-          if (error?.code === "42703") {
+          if (isMissingColumnError(error?.code)) {
             const fallbackPatch: Record<string, unknown> = { ...cleanPatch };
             delete fallbackPatch.credit_card_tx_type;
             delete fallbackPatch.statement_id;

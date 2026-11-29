@@ -480,6 +480,7 @@ export type CurrencyTotals = {
   accountCount: number;
   totalPoolReserved?: number;
   totalFriendsReserveLiability?: number;
+  friendsReserveOnNetTotal?: number;
   totalUserPrefund?: number;
   spendableCash?: number;
 };
@@ -503,6 +504,7 @@ export type FinancialPosition = {
   archivedBreakdownList?: AccountBalanceBreakdown[];
   totalPoolReserved?: number;
   totalFriendsReserveLiability?: number;
+  friendsReserveOnNetTotal?: number;
   totalUserPrefund?: number;
   spendableCash?: number;
 };

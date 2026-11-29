@@ -768,9 +768,9 @@ export default function Dashboard() {
                         Converted to {currency}
                       </span>
                     )}
-                    {(financialPosition.totalFriendsReserveLiability || 0) > 0 && balanceRevealed && !isGodMode && (
+                    {(financialPosition.friendsReserveOnNetTotal || 0) > 0 && balanceRevealed && !isGodMode && (
                       <span className="text-[9px] sm:text-[10px] text-teal-300/85 font-medium">
-                        Excl. {formatCurrency(financialPosition.totalFriendsReserveLiability || 0)} friends&apos; pool reserve
+                        Excl. {formatCurrency(financialPosition.friendsReserveOnNetTotal || 0)} friends&apos; pool reserve
                       </span>
                     )}
                   </div>

@@ -51,6 +51,7 @@ export function deriveQuickTemplates(transactions: Transaction[]): QuickTemplate
   for (const tx of transactions) {
     if (tx.type !== "Expense") continue;
     if (tx.deleted_at) continue;
+    if (tx.pool_id) continue;
     const when = new Date(tx.date).getTime();
     if (when < cutoff) continue;
 

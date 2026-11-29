@@ -103,6 +103,12 @@ export default function CreditCardPaymentModal({
       wasOpenRef.current = false;
       setActiveTab("form");
       setStep("edit");
+      setSelectedStatementId(null);
+      setPreset("custom");
+      setAmount("");
+      setNote("");
+      setPaymentDate(formatLocalDate());
+      setSourceAccountId("");
       setErrorMessage(null);
       setShowAddStatement(false);
       paymentOperationIdRef.current = null;
@@ -113,6 +119,10 @@ export default function CreditCardPaymentModal({
     wasOpenRef.current = true;
 
     if (justOpened) {
+      setSelectedStatementId(null);
+      setPaymentDate(formatLocalDate());
+      setErrorMessage(null);
+
       const targetCard = initialPrefill?.cardId || initialCardId;
       if (targetCard && creditCards.some((c) => c.id === targetCard || c.name === targetCard)) {
         const match = creditCards.find((c) => c.id === targetCard || c.name === targetCard);
@@ -125,18 +135,24 @@ export default function CreditCardPaymentModal({
       if (targetSource && liquidSources.some((s) => s.id === targetSource || s.name === targetSource)) {
         const srcMatch = liquidSources.find((s) => s.id === targetSource || s.name === targetSource);
         setSourceAccountId(srcMatch?.id || targetSource);
-      } else if (liquidSources.length > 0 && (!sourceAccountId || !liquidSources.some((s) => s.id === sourceAccountId))) {
+      } else if (liquidSources.length > 0) {
         setSourceAccountId(liquidSources[0].id || liquidSources[0].name);
+      } else {
+        setSourceAccountId("");
       }
 
       if (initialPrefill) {
-        if (initialPrefill.paymentType) setPreset(initialPrefill.paymentType);
-        if (initialPrefill.amount !== undefined && initialPrefill.amount > 0) {
-          setAmount(Number(initialPrefill.amount).toFixed(2));
-        }
-        if (initialPrefill.note !== undefined) {
-          setNote(initialPrefill.note);
-        }
+        setPreset(initialPrefill.paymentType ?? "custom");
+        setAmount(
+          initialPrefill.amount !== undefined && initialPrefill.amount > 0
+            ? Number(initialPrefill.amount).toFixed(2)
+            : ""
+        );
+        setNote(initialPrefill.note ?? "");
+      } else {
+        setPreset("custom");
+        setAmount("");
+        setNote("");
       }
     } else {
       // While open, only seed if empty (e.g. accounts arrived after open)

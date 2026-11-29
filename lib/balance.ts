@@ -390,6 +390,7 @@ export function calculateFinancialPosition(
   let totalCreditAssetsBase = 0;
   let totalPoolReservedBase = 0;
   let totalFriendsReserveLiabilityBase = 0;
+  let totalFriendsReserveOnNetTotalBase = 0;
   let totalUserPrefundBase = 0;
   let totalReservedOnAvailableBase = 0;
   let isEstimatedConversion = false;
@@ -468,6 +469,8 @@ export function calculateFinancialPosition(
       return res.amount;
     };
 
+    const friendsReserveBase = friendsReserve > 0 ? toBase(friendsReserve) : 0;
+
     if (totalReserved > 0) {
       curTotals.totalPoolReserved = (curTotals.totalPoolReserved || 0) + totalReserved;
       curTotals.totalFriendsReserveLiability =
@@ -475,7 +478,7 @@ export function calculateFinancialPosition(
       curTotals.totalUserPrefund = (curTotals.totalUserPrefund || 0) + userPrefund;
 
       totalPoolReservedBase += toBase(totalReserved);
-      totalFriendsReserveLiabilityBase += toBase(friendsReserve);
+      totalFriendsReserveLiabilityBase += friendsReserveBase;
       totalUserPrefundBase += toBase(userPrefund);
     }
 
@@ -529,6 +532,7 @@ export function calculateFinancialPosition(
       curTotals.netFinancialPosition -= friendsReserve;
       if (kind !== "savings" || includeSavings) {
         curTotals.netTotal -= friendsReserve;
+        totalFriendsReserveOnNetTotalBase += friendsReserveBase;
       }
     }
   }
@@ -551,7 +555,7 @@ export function calculateFinancialPosition(
     totalInvestmentsBase +
     totalCreditAssetsBase -
     totalLiabilitiesBase -
-    totalFriendsReserveLiabilityBase;
+    totalFriendsReserveOnNetTotalBase;
 
   const spendableCashBase = totalAvailableCashBase - totalReservedOnAvailableBase;
 
@@ -584,6 +588,7 @@ export function calculateFinancialPosition(
     netTotal: Math.round(netTotalBase * 100) / 100,
     totalPoolReserved: Math.round(totalPoolReservedBase * 100) / 100,
     totalFriendsReserveLiability: Math.round(totalFriendsReserveLiabilityBase * 100) / 100,
+    friendsReserveOnNetTotal: Math.round(totalFriendsReserveOnNetTotalBase * 100) / 100,
     totalUserPrefund: Math.round(totalUserPrefundBase * 100) / 100,
     spendableCash: Math.round(spendableCashBase * 100) / 100,
     isMultiCurrency: activeCurrencies.size > 1,

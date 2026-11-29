@@ -8,6 +8,11 @@ import { exportDataToCSV } from "@/lib/exportUtils";
 import { motion, AnimatePresence } from "framer-motion";
 import localforage from "localforage";
 import {
+  getUserCashbackConfigsKey,
+  getUserCashbackRecordsKey,
+  getUserCreditCardAllocationsKey,
+  getUserCreditCardPaymentsKey,
+  getUserCreditCardStatementsKey,
   getUserDataCacheKey,
   getUserMetaCacheKey,
   getUserPredictorKey,
@@ -137,18 +142,40 @@ export default function ProfilePage() {
       const { error: authError } = await supabase.auth.signInWithPassword({ email, password: clearPassword });
       if (authError) throw new Error("Incorrect password. Data not cleared.");
 
-      // Clear child Shared Pool tables first (ignoring 42P01 if Migration 017 isn't applied yet)
-      const cyclesDel = await supabase.from("shared_pool_cycles").delete().eq("user_id", session.user.id);
-      if (cyclesDel.error && cyclesDel.error.code !== "42P01") throw new Error(cyclesDel.error.message);
+      const { error: rpcErr } = await supabase.rpc("clear_all_user_ledger_data");
+      if (rpcErr) {
+        if (rpcErr.code !== "42883" && rpcErr.code !== "PGRST202") {
+          throw new Error(rpcErr.message);
+        }
 
-      const membersDel = await supabase.from("shared_pool_members").delete().eq("user_id", session.user.id);
-      if (membersDel.error && membersDel.error.code !== "42P01") throw new Error(membersDel.error.message);
+        const isIgnorableMissingTable = (code?: string) =>
+          code === "42P01" || code === "PGRST205";
 
-      const { error } = await supabase.from('transactions').delete().eq('user_id', session.user.id);
-      if (error) throw new Error(error.message);
+        const optionalChildTables = [
+          "credit_card_payment_allocations",
+          "credit_card_payments",
+          "credit_card_cashback_records",
+          "credit_card_statements",
+          "shared_pool_cycles",
+          "shared_pool_members",
+          "shared_pool_operations",
+        ] as const;
 
-      const poolsDel = await supabase.from("shared_pools").delete().eq("user_id", session.user.id);
-      if (poolsDel.error && poolsDel.error.code !== "42P01") throw new Error(poolsDel.error.message);
+        for (const table of optionalChildTables) {
+          const res = await supabase.from(table).delete().eq("user_id", session.user.id);
+          if (res.error && !isIgnorableMissingTable(res.error.code)) {
+            throw new Error(res.error.message);
+          }
+        }
+
+        const { error } = await supabase.from("transactions").delete().eq("user_id", session.user.id);
+        if (error) throw new Error(error.message);
+
+        const poolsDel = await supabase.from("shared_pools").delete().eq("user_id", session.user.id);
+        if (poolsDel.error && !isIgnorableMissingTable(poolsDel.error.code)) {
+          throw new Error(poolsDel.error.message);
+        }
+      }
 
       // Clear local persistent caches + offline queues so wiped transactions cannot flash back on reload
       try {
@@ -159,6 +186,11 @@ export default function ProfilePage() {
           localforage.removeItem(getUserRecentTransactionsCacheKey(session.user.id)),
           localforage.removeItem(getUserSyncWatermarkKey(session.user.id)),
           localforage.removeItem(getUserPredictorKey(session.user.id)),
+          localforage.removeItem(getUserCreditCardStatementsKey(session.user.id)),
+          localforage.removeItem(getUserCreditCardPaymentsKey(session.user.id)),
+          localforage.removeItem(getUserCreditCardAllocationsKey(session.user.id)),
+          localforage.removeItem(getUserCashbackConfigsKey(session.user.id)),
+          localforage.removeItem(getUserCashbackRecordsKey(session.user.id)),
           localforage.removeItem(getUserSharedPoolsKey(session.user.id)),
           localforage.removeItem(getUserSharedPoolMembersKey(session.user.id)),
           localforage.removeItem(getUserSharedPoolCyclesKey(session.user.id)),

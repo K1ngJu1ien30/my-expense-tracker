@@ -175,6 +175,7 @@ export async function rebuildFromHistory(txs: Transaction[], userId?: string): P
   for (const tx of txs) {
     if (tx.type !== "Expense") continue;
     if (tx.deleted_at) continue;
+    if (tx.pool_id) continue;
     learn(model, tx.note, tx.category);
   }
   await saveModel(model, userId);

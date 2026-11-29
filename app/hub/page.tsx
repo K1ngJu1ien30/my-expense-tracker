@@ -5,7 +5,7 @@ import { ChevronRight, Calendar as CalendarIcon } from "lucide-react";
 import Link from "next/link";
 import { useAppData } from "@/lib/context";
 import { convertCurrencySafe } from "@/lib/balance";
-import { isPersonalExpense } from "@/lib/sharedPools";
+import { hasActivePoolReserve, isPersonalExpense } from "@/lib/sharedPools";
 import { getHeatmapTileStyle } from "@/lib/heatmap";
 
 export default function HubPage() {
@@ -119,15 +119,18 @@ export default function HubPage() {
       color: "bg-teal-500/10",
       enabled: true,
       sub: (() => {
-        const active = sharedPools.filter((p) => p.status !== "completed");
+        const active = sharedPools.filter(hasActivePoolReserve);
         if (active.length === 0) return [];
-        const reservedCents = active.reduce(
-          (sum, p) =>
-            sum +
-            Math.round(Number(p.friendsReserveBalance || 0) * 100) +
-            Math.round(Number(p.userPrefundBalance || 0) * 100),
-          0
-        );
+        const reservedCents = active.reduce((sum, p) => {
+          const poolCur = accountCurrencyMap.get(p.holdingAccountId) || currency;
+          const reserveAmt =
+            Number(p.friendsReserveBalance || 0) + Number(p.userPrefundBalance || 0);
+          if (reserveAmt <= 0) return sum;
+          const conv = convertCurrencySafe(reserveAmt, poolCur, currency, {
+            liveRates: exchangeRates,
+          });
+          return conv.isKnown ? sum + Math.round(conv.amount * 100) : sum;
+        }, 0);
         const badges = [`${active.length} Active Pool${active.length > 1 ? "s" : ""}`];
         if (reservedCents > 0) badges.push(`${formatCurrency(reservedCents / 100)} Reserved`);
         return badges;

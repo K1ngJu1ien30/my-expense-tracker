@@ -92,7 +92,6 @@ function GlobalModalsHost() {
     editTransactionId,
     setEditTransactionId,
     showCreditCardPaymentModal,
-    setShowCreditCardPaymentModal,
     closeCreditCardPayment,
     activePaymentCardId,
     paymentPrefill,
@@ -123,7 +122,7 @@ function GlobalModalsHost() {
           const listener = await App.addListener("backButton", ({ canGoBack }: { canGoBack: boolean }) => {
             const m = modalStateRef.current;
             if (m.showCreditCardPaymentModal) {
-              setShowCreditCardPaymentModal(false);
+              closeCreditCardPayment();
               return;
             }
             if (m.showTransactionModal || m.editTransactionId) {
@@ -149,7 +148,7 @@ function GlobalModalsHost() {
       cancelled = true;
       handle?.remove().catch(() => { });
     };
-  }, [router, setEditTransactionId, setShowCreditCardPaymentModal, setShowTransactionModal]);
+  }, [router, setEditTransactionId, closeCreditCardPayment, setShowTransactionModal]);
 
   return (
     <>
@@ -175,7 +174,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     authLoading,
     setShowTransactionModal,
     setEditTransactionId,
-    setShowCreditCardPaymentModal,
+    closeCreditCardPayment,
   } = useAppData();
   const pathname = usePathname();
 
@@ -205,8 +204,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setShowTransactionModal(false);
     setEditTransactionId(null);
-    setShowCreditCardPaymentModal(false);
-  }, [pathname, setShowTransactionModal, setEditTransactionId, setShowCreditCardPaymentModal]);
+    closeCreditCardPayment();
+  }, [pathname, setShowTransactionModal, setEditTransactionId, closeCreditCardPayment]);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
