@@ -1,5 +1,5 @@
 -- ============================================================================
--- Supabase Consolidated Schema — Expense Tracker Pro v3.0.0
+-- Supabase Consolidated Schema — Expense Tracker Pro v4.0.0
 -- Complete, Idempotent Database Schema with Strict RLS Boundaries
 -- ============================================================================
 

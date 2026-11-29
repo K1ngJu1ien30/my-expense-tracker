@@ -6,22 +6,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
-## [3.6.0] — Prepaid Shared Subscription Pools (Hub Module) — 2026-11-29
+## [4.0.0] - 2026-11-29
 
-Added a dedicated **Shared Pools** module (`app/hub/shared-pools`) to manage prepaid multi-member subscriptions with strict reserve isolation and zero double-counting across balances, Net Worth, Spending Velocity, Analytics, Monthly Receipts, and Statement Import.
+A major milestone release introducing **Prepaid Shared Subscription Pools** with strict reserve isolation and atomic database accounting, alongside a ground-up redesign of the **Credit Cards Hub** and **Pay Credit Card** workflow.
 
-### 🤝 Shared Pools & Accounting Integrity
-- **Migration 017 (`supabase/migrations/017_shared_pools.sql`) & `supabase/schema.sql` Sync**:
-  - Added `shared_pools`, `shared_pool_members`, and `shared_pool_cycles` tables with strict RLS (`auth.uid() = user_id`), composite `ON DELETE RESTRICT` foreign keys to `user_accounts`, and non-negative reserve constraints.
-  - Extended `transactions` additively with `pool_id` and `pool_entry_type` (`pool_deposit`, `pool_prefund`, `pool_drawdown`, `pool_personal_share`) and partial index `idx_transactions_user_pool`, preserving keyset pagination (`014`) and delta-sync triggers (`015`).
-  - Added atomic `SECURITY DEFINER` RPCs (`record_pool_member_payment`, `record_pool_self_prefund`, `log_shared_pool_cycle`, `undo_last_shared_pool_cycle`, `update_shared_pool_cost`) with deterministic `FOR UPDATE` locking, idempotency on `p_operation_id`, `013` repayment safeguards on cycle undo, and hardened `check_account_dependencies` to block deleting accounts holding active pool reserves.
-- **Exact Integer-Cent Split & Reserve Engine (`lib/sharedPools.ts`, `lib/balance.ts`, `lib/velocity.ts`)**:
-  - Alternates half-sen/repeating-decimal cycles (e.g., `6.97/6.98` vs `20.93/20.92`) with final-cycle auto-settlement to exact `0.00`.
-  - Excludes `pool_deposit` from personal Income/Net Worth and excludes `pool_drawdown` from personal Expenses, Analytics, Heatmaps, Monthly Receipts, and Velocity while keeping full credit card debt & cashback calculations exact.
-  - Surfaces `Reserved: RM X · Free: RM Y` breakdowns on Home Wallet cards and Manage Accounts.
-- **Out-of-Band Guards, Pre-Filled Card Settlement & Statement Import Dedup**:
-  - Locked amount/account/type edits and direct deletion on `pool_id` transactions in `TransactionModal`, `useMoneyState`, and History.
-  - Added `CreditCardPaymentPrefill` support to `CreditCardPaymentModal` for 1-click `Holding → Card` bill settlement, plus automatic duplicate detection in Statement Import.
+### Added
+- **Prepaid Shared Subscription Pools (`/hub/shared-pools`)**:
+  - Dedicated Hub module for hosting prepaid multi-member subscriptions (e.g., *Spotify Family*) with two funding modes: **Full Pre-Fund (Friends + Me)** (`full_prefund`) and **Friends Reserve Only** (`friends_only`).
+  - **Exact Integer-Cent Split Engine (`lib/sharedPools.ts`)**: Alternates half-sen/repeating-decimal cycles (e.g., `6.97/6.98` vs. `20.93/20.92`) with final-cycle dust settlement to exact `0.00`, matching PostgreSQL RPC math bit-for-bit.
+  - **Zero Double-Counting Helpers**: Introduced `isPersonalExpense()` and `isPersonalIncome()` so `pool_deposit` is excluded from personal Income/Net Worth and `pool_drawdown` is excluded from personal Expenses, Analytics, Spending Velocity, Heatmaps, Food Budget, and Monthly Receipts while keeping full credit card debt and cashback calculations exact.
+  - **Reserved vs. Spendable Cash Breakdown**: Surfaces `Reserved: RM X · Free: RM Y` safeguards on Home Wallet cards and Manage Accounts so earmarked pool reserves cannot be spent accidentally.
+  - **Full Pool Lifecycle Actions**: Supports friend deposits (**Mark Paid** / **Record Top-Up**), self-prefund transfers (**Fund My Share**), 1-click monthly billing (**Log Cycle**), pre-filled card settlement (**Settle `<Card>`**), mid-year price hikes (**Edit Cycle Cost**), and **Undo Last Cycle**.
+  - **Statement Import Duplicate Detection**: Automatically recognizes and flags bank statement rows already logged by a Shared Pool cycle to prevent duplicate imports.
+  - **Out-of-Band Ledger Protection**: Locks amount, account, type, status, `pool_id`, `pool_entry_type`, `credit_card_tx_type`, and direct deletion on `pool_id`-linked transactions in `TransactionModal`, `useMoneyState`, and History.
+- **Migration 017 (`supabase/migrations/017_shared_pools.sql`) & `supabase/schema.sql` Consolidation**:
+  - Added `shared_pools`, `shared_pool_members`, `shared_pool_cycles`, and `shared_pool_operations` tables with strict RLS (`auth.uid() = user_id`), composite `ON DELETE RESTRICT` foreign keys to `user_accounts`, and non-negative reserve `CHECK` constraints.
+  - Extended `transactions` additively with `pool_id`, `pool_entry_type` (`pool_deposit`, `pool_prefund`, `pool_drawdown`, `pool_personal_share`), and partial index `idx_transactions_user_pool`, preserving Migration `014` keyset pagination and Migration `015` delta-sync triggers.
+  - Added 7 hardened `SECURITY DEFINER` RPCs (`record_pool_member_payment`, `record_pool_self_prefund`, `log_shared_pool_cycle`, `undo_last_shared_pool_cycle`, `update_shared_pool_cost`, `delete_shared_pool`, `clear_all_user_ledger_data`) with `SET search_path = public, auth`, deterministic `FOR UPDATE` locking, durable `p_operation_id` idempotency, and `PUBLIC`/`anon` execute revocations.
+  - Hardened `check_account_dependencies` to block deleting accounts linked to shared pools or holding active pool reserves.
+
+### Changed
+- **Credit Cards Hub Redesign (`/hub/credit-cards`)**:
+  - Streamlined the card hero display with single-line metric tiles (`Outstanding`, `Available`, `Limit`), an integrated slim **Credit Utilization** progress bar, and a clean 2-button primary action row (**Pay Card** and **Record Statement**).
+  - Consolidated secondary configuration into a dedicated **`⚙️` Card Settings** bottom sheet housing **Payment Reminder Window**, **Card APR Tier**, and direct shortcuts to **Cashback Rules & Caps** and **Reconcile Bank Charge / Fee**.
+  - Replaced bulky stacked cards with compact **Statement Cycle** and **Cashback** summary strips (`Pending`, `YTD`, `Rules`, `Credit`).
+  - Unified recent card activity into a single tabbed **`Charges | Repayments`** card with expandable lists.
+- **Streamlined `Pay Credit Card` Modal (`components/CreditCardPaymentModal.tsx`)**:
+  - Added smart preset visibility: `Remaining Statement` and `Minimum Due` presets appear only when an unpaid statement is open, keeping `Full Outstanding` and `Custom Amount` uncluttered when no statement is pending.
+  - Added a compact **Outstanding** bar with an inline **Record Statement** form toggle and `CreditCardPaymentPrefill` support for 1-click `Holding → Card` settlement from Shared Pools.
+- **Release & Android Packaging**:
+  - Bumped application version to `4.0.0` (`package.json`, `package-lock.json`, Profile footer) and Android `versionName = "4.0.0"` / `versionCode = 40000` in `android/app/build.gradle` (strictly greater than v3.5.0's `30500` for seamless in-place upgrade).
+
+### Fixed
+- **False Revolving Debt / Interest Alert (`lib/interestEngine.ts`)**: Prevented revolving-debt interest warnings from firing on normal unbilled credit card purchases or unpaid statements still within their grace period; overdue interest and late-fee alerts now appear strictly when an issued statement has `due_date < today` and `statementRemaining > 0`.
+- **BottomNav Modal Z-Index Overlap**: Raised `CreditCardPaymentModal`, `CreditCardCashbackModal`, `CreditCardFinanceChargeModal` (`z-[120]`), and the Card Settings bottom sheet (`z-[110]`) above `BottomNav` (`z-50`) with CSS safe-area bottom padding so submit controls are never clipped behind the dock.
+- **UTC+8 Date Anchoring**: Anchored Shared Pool SQL timestamps at UTC noon (`12:00 UTC`) and unified date matching on `dateKeyToUtcMs` / `getLocalDateKeyFromIso` so Malaysia (`UTC+8`) and negative UTC timezones never experience midnight ±1 day shifts.
+- **Clear Data Foreign-Key Safety & Cache Purge (`app/profile/page.tsx`)**: Routed Clear Data through the atomic `clear_all_user_ledger_data` RPC (with ordered child-table fallback covering credit-card and shared-pool tables) and purged all credit-card and shared-pool IndexedDB caches so FK errors and ghost records cannot occur.
+- **Shared Pools Audit Hardening**: Resolved 18 post-implementation audit findings, including PostgREST missing-column resilience (`42703` / `PGRST204`) in sync/mutation hooks, completed-pool residual reserve checks in `checkAccountDependencies`, expanded locked-field guards in `useMoneyState`, and exact reserve restoration with repayment safeguards on `undo_last_shared_pool_cycle`.
 
 ---
 

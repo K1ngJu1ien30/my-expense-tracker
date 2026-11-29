@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Migration 017: Prepaid Shared Subscription Pools & Reserve Safeguards
--- Universal Expense Tracker — Release v3.6.0
+-- Universal Expense Tracker — Release v4.0.0
 -- ============================================================================
 -- OBJECTIVES:
 --   1. Create `shared_pools`, `shared_pool_members`, `shared_pool_cycles`, and

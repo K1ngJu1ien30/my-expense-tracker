@@ -1,4 +1,4 @@
-# Expense Tracker Pro — User Manual (v3.5.0)
+# Expense Tracker Pro — User Manual (v4.0.0)
 
 Welcome to **Expense Tracker Pro**. This user manual provides complete documentation of the application's interface, accounting principles, navigation workflows, and financial features.
 
@@ -32,10 +32,10 @@ The application interface is anchored by a persistent, touch-friendly bottom doc
 4. **Hub (`/hub`)**: Central command center for dedicated workspace modules:
    - **Heatmap Calendar (`/calendar`)**: Visual spending intensity grid with date-by-date expense drill-down.
    - **Financial Planning (`/goals`)**: Pinned savings goals, recurring subscriptions, utility bills, food budget, and salary planner.
-   - **Credit Cards (`/hub/credit-cards`)**: Multi-card credit limits, utilization meters, statement cycle tracking, unbilled swipes, atomic 4-preset repayments, cashback rewards, and finance charge / APR simulator.
+   - **Credit Cards (`/hub/credit-cards`)**: Redesigned hero card with inline credit utilization bar, `⚙️` Card Settings sheet, compact statement & cashback strips, conditional overdue-only interest alerts, unified `Charges | Repayments` activity card, and smart `Pay Credit Card` presets.
    - **Asset Vault (`/vault`)**: Physical gear registry, serial numbers, warranties, and maintenance logs.
    - **Claims & Splits (`/hub/claims`)**: Reimbursable company claims and shared split-bills.
-   - **Shared Pools (`/hub/shared-pools`)**: Prepaid shared subscriptions (e.g., Spotify Family) with protected reserve pools, exact cent split reconciliation, and zero double-counting.
+   - **Shared Pools (`/hub/shared-pools`)**: Prepaid shared subscriptions (e.g., Spotify Family) with `Full Pre-Fund` or `Friends Reserve Only` modes, protected `Reserved` vs. `Free` cash tracking, exact cent split reconciliation, and 1-click card settlement.
    - **Statement Import (`/hub/statement-import`)**: AI-powered parsing of PDF and image bank statements.
 5. **Profile (`/profile`)**: Account management, custom categories, biometric/PIN security, dark/AMOLED themes, AI Assistant setup (Google Gemini API key), and backup/reset tools.
 
@@ -120,7 +120,20 @@ Consider an individual with:
 
 Credit cards in Expense Tracker Pro are treated as revolving liabilities. Swiping a card increases debt, while repaying it transfers cash to clear the liability.
 
-### A. Credit Card Purchases
+### A. Credit Cards Hub Overview (`/hub/credit-cards`)
+
+The redesigned v4.0.0 Credit Cards Hub focuses on clarity and zero clutter:
+- **Simplified Hero Card**: Displays card issuer, last 4 digits, statement closing day, 3 single-line metric tiles (**Outstanding**, **Available**, **Limit**), and an **inline slim Credit Utilization bar** (green ≤30%, amber 30–70%, rose >70%).
+- **Primary Action Row**: Two side-by-side buttons — **Pay Card** and **Record Statement**.
+- **`⚙️` Card Settings Sheet**: Tap the top-right gear icon to configure secondary settings without crowding the main view:
+  - **Payment Reminder Window**: Choose how many days before the due date reminders trigger.
+  - **Card APR Tier**: Select your bank's interest tier (15%, 17%, or 18% p.a.).
+  - **Cashback Rules & Caps**: Jump directly to your card's category rebate rules, monthly cap, and minimum spend floor.
+  - **Reconcile Bank Charge / Fee**: Log an actual finance charge or bank fee directly to the card ledger.
+- **Compact Statement Cycle & Cashback Strips**: Glanceable strips show your latest statement progress bar (with **Settle Statement**) and your **Pending** / **YTD** cashback totals (with **Rules** and **Credit** buttons).
+- **Unified Activity Card (`Charges | Repayments`)**: Switch cleanly between recent charges since your last statement close and recorded repayments in one expandable card.
+
+### B. Credit Card Purchases
 
 When you buy groceries with your credit card:
 1. Tap **`+`**, select **Expense**, amount `RM 150.00`.
@@ -128,58 +141,50 @@ When you buy groceries with your credit card:
 3. Category: *Groceries*.
 4. **Immediate Impact**:
    - The card's outstanding debt increases by RM 150.00.
-   - The card's visual credit utilization meter updates in real time.
+   - The inline credit utilization bar updates in real time.
    - Your liquid bank accounts remain untouched (cash is preserved).
    - Your Net Financial Position immediately drops by RM 150.00, reflecting the newly incurred debt obligation.
 
-### B. Statement Generation & Cycles
+### C. Statement Generation & Cycles
 
 Every month, banks issue a statement summarizing transactions between the previous statement date and the current closing date.
-1. Open **Hub → Credit Cards → [Select Your Card]**.
-2. Tap **Add Statement** (or review automatically generated cycle statements).
-3. Specify:
+1. Open **Hub → Credit Cards → [Select Your Card]** and tap **Record Statement** (or toggle **Record Statement** directly inside the `Pay Credit Card` modal).
+2. Specify:
    - **Statement Date**: e.g. `2026-10-15` (closing date).
    - **Payment Due Date**: e.g. `2026-11-04` (usually 20 days after closing).
    - **Statement Balance**: e.g. `RM 1,500.00`.
    - **Minimum Due**: Defaults to 5% (`RM 75.00`) or minimum floor (`RM 50.00`).
-4. **Statement Remaining**: Billed statements track allocations. If you haven't paid yet, Statement Remaining is `RM 1,500.00`.
+3. **Statement Remaining**: Billed statements track allocations via a progress bar. If you haven't paid yet, Statement Remaining is `RM 1,500.00`.
 
-### C. The 4 Repayment Presets
+### D. Streamlined `Pay Credit Card` Modal & Smart Presets
 
-When it is time to pay your bill, tap **Pay Bill** on the card overview card or in the Credit Cards Hub. The modal provides 4 distinct presets:
+When it is time to pay your bill, tap **Pay Card** (or **Settle Statement** on the statement strip). The **Pay Credit Card** modal uses **smart preset visibility** so you only see options relevant to your card's current state:
 
-```
-┌────────────────────────────────────────────────────────┐
-│  (•) 1. Statement Balance    RM 1,500.00  (Recommended)│
-│  ( ) 2. Minimum Due          RM 75.00                  │
-│  ( ) 3. Custom Amount        [ RM ______ ]             │
-│  ( ) 4. Full Outstanding     RM 1,850.00               │
-└────────────────────────────────────────────────────────┘
-```
+- **When an unpaid statement is open**, all 4 presets appear:
+  ```
+  ┌────────────────────────────────────────────────────────┐
+  │  (•) Remaining Statement     RM 1,500.00               │
+  │  ( ) Minimum Due             RM 75.00                  │
+  │  ( ) Full Outstanding        RM 1,850.00               │
+  │  ( ) Custom Amount           Any amount                │
+  └────────────────────────────────────────────────────────┘
+  ```
+- **When no statement is recorded (or the latest statement is already settled)**, **Remaining Statement** and **Minimum Due** are hidden automatically, leaving a clean 2-option grid (**Full Outstanding** and **Custom Amount**) plus an inline **Record Statement** toggle in the compact **Outstanding** bar.
 
-#### Preset 1: Statement Balance (RM 1,500.00) — *Recommended*
-- **Purpose**: Clears 100% of the issued monthly statement balance.
-- **Why use it**: Retains your **100% interest-free grace period**. Any new purchases made *after* the statement closing date (the unbilled RM 350.00) remain in your card debt and will be billed on next month's statement without accruing interest today.
+#### How Each Preset Works
+- **Remaining Statement (`RM 1,500.00`)**: Clears 100% of the unpaid billed statement balance to retain your **100% interest-free grace period**, leaving post-closing unbilled purchases (`RM 350.00`) for next month's statement.
+- **Minimum Due (`RM 75.00`)**: Pays only the bank's statutory minimum (5% or RM 50 floor). Keeps the account in good standing, but forfeits the interest-free grace period on the remaining balance.
+- **Full Outstanding (`RM 1,850.00`)**: Zeroes out the entire card debt, clearing both billed statement balances and recent unbilled swipes to restore 100% of your credit limit.
+- **Custom Amount**: Applies any partial amount via FIFO against the oldest open statement. (When launched from **Shared Pools → Settle `<Card>`**, the source holding account, card, amount, and note are pre-filled automatically.)
 
-#### Preset 2: Minimum Due (RM 75.00)
-- **Purpose**: Pays only the bank's minimum threshold (5% of statement or RM 50).
-- **Consequence**: Keeps your credit account in good standing with the bank, but forfeits the interest-free grace period. Interest will begin accruing on the remaining RM 1,425.00 statement balance and all subsequent purchases.
-
-#### Preset 3: Custom Amount (e.g. RM 500.00)
-- **Purpose**: Partial repayment when cash is tight.
-- **Allocation**: The backend atomically applies the RM 500.00 against the oldest open statement. The statement's remaining balance decreases to `RM 1,000.00`.
-
-#### Preset 4: Full Outstanding Balance (RM 1,850.00)
-- **Purpose**: Completely zeroes out the credit card debt, clearing both the RM 1,500.00 statement balance and the RM 350.00 of unbilled purchases made since the closing date. Restores 100% of your credit limit.
-
-### D. Concurrency Locking & Atomic Repayments
+### E. Concurrency Locking & Atomic Repayments
 
 When you submit a repayment:
-1. You select the source payment account (e.g. *Maybank Current*).
+1. You select a matching-currency source payment account (e.g. *Maybank Current*).
 2. The client submits a unique `operationId` UUID.
 3. The database executes the atomic PostgreSQL RPC `record_credit_card_repayment`:
    - **Row-Level Locking**: Locks both the source account and card account rows `FOR UPDATE` to serialize concurrent requests.
-   - **Debt Validation**: Verifies that the payment amount does not exceed the card's live outstanding debt.
+   - **Debt & Currency Validation**: Verifies source currency matches card currency and that the payment amount does not exceed live outstanding debt.
    - **Ledger Transfer**: Deducts RM 1,500.00 from *Maybank Current* and credits RM 1,500.00 to *CIMB Cash Rebate*.
    - **Statement Allocation**: Deducts from the statement remaining balance in `credit_card_payment_allocations` and marks the statement as `is_settled = TRUE`.
 4. If a network timeout occurs during submission, tapping **Retry** reuses the identical `operationId`. The server detects the existing record and returns success without double-deducting your cash.
@@ -192,17 +197,17 @@ Expense Tracker Pro includes a configurable rebate calculator tailored to credit
 
 ### Configuring Cashback Rules
 
-Navigate to **Hub → Credit Cards → [Select Card] → Rewards & Cashback**:
+Tap **Rules** on the Cashback summary strip in **Hub → Credit Cards** (or open **`⚙️` Card Settings → Cashback Rules & Caps**):
 - Add category rebate percentages (e.g. `5.0%` for *Groceries*, `3.0%` for *Petrol*, `0.5%` for *General*).
 - Set a **Monthly Rebate Cap** (e.g. `RM 50.00`).
 - Set a **Minimum Spend Floor** (e.g. requires `RM 1,000.00` total card spend during the month before cashback activates).
 
 ### Estimated vs. Confirmed Cashback
 
-- **Estimated Cashback**: When you record an expense, the app displays a preview (e.g. `✨ +RM 7.50 Cashback`). This is an analytical estimation and does not alter account balances.
+- **Estimated Cashback**: Displayed as **Pending** on the card's Cashback strip and previewed while logging card expenses. This is an analytical estimation and does not alter account balances.
 - **Recording Confirmed Cashback**:
   When your bank issues your cashback credit on your monthly statement or deposits it into your account:
-  1. Open the card's Cashback modal and tap **Record Confirmed Cashback**.
+  1. Tap **Credit** on the Cashback strip to open the Cashback modal on the **Record Confirmed Cashback** tab.
   2. Select the distribution method:
      - **Card Statement Credit**: Deducts directly from your card's outstanding debt.
      - **Bank Deposit**: Credits the cash to a designated bank account.
@@ -213,17 +218,17 @@ Navigate to **Hub → Credit Cards → [Select Card] → Rewards & Cashback**:
 
 ## 6. Interest & Finance Charge Estimation
 
-Expense Tracker Pro models the standard retail banking annual percentage rate (APR) tiers used in Malaysia and regional markets:
+Expense Tracker Pro models standard retail banking annual percentage rate (APR) tiers configurable under **`⚙️` Card Settings → Card APR Tier**:
 - **Tier 1 (15.0% p.a.)**: Cardholders with consistent prompt repayments over 10–12 consecutive months.
 - **Tier 2 (17.0% p.a.)**: Cardholders with prompt repayments in 8–9 months out of 12.
 - **Tier 3 (18.0% p.a.)**: Cardholders with irregular payment history.
 
-### How Interest is Estimated
+### Conditional Overdue Interest Alert
 
-- If you pay **100% of your Statement Balance** on or before the due date, interest is **RM 0.00** (grace period honored).
-- If you revolve a balance (e.g. pay only the Minimum Due), finance charges accrue daily:
-  $$\text{Daily Interest} = \text{Remaining Balance} \times \left(\frac{\text{APR}}{365}\right)$$
-- The **Finance Charge Simulator** in the Credit Cards Hub allows you to simulate the true compounding cost of carrying a balance over 30, 60, or 90 days, encouraging you to prioritize clearing high-interest revolving balances.
+To prevent false alarms during everyday card usage:
+- **Zero Noise During Normal Usage**: Unbilled purchases on an open cycle and unpaid statements that have **not** passed their due date remain inside the interest-free grace period — no revolving-debt alert is shown.
+- **Overdue Statement Alert Only**: An amber **Overdue Statement Accruing Interest** banner appears **only** when an issued statement's due date has passed (`due_date < today`) with an unpaid remaining balance (`statementRemaining > 0`).
+- **Daily Interest & Late Fee Estimate**: Displays estimated daily interest ($\text{Remaining Balance} \times \frac{\text{APR}}{365}$) and estimated late fee (1% of unpaid balance, min RM 10 / max RM 100 when minimum due is unpaid), along with a 1-tap **Reconcile Charge** button to record actual bank-posted interest or fees. You can also log fees anytime via **`⚙️` Card Settings → Reconcile Bank Charge / Fee**.
 
 ---
 
@@ -235,18 +240,87 @@ In **Hub → Financial Planning (`/goals`)**, you can schedule forward-looking c
 - **7-Day Upcoming Alert**: The Home dashboard scans your scheduled subscriptions and utilities and displays an **Upcoming Bills** alert if any bill is due within the next 7 days.
 - **Recording Scheduled Bills**: Scheduled bills are forward commitments, not transactions. When you pay a bill, tap **Mark as Paid** to generate a real expense transaction deducting from your specified account.
 
-### Prepaid Shared Subscription Pools (`/hub/shared-pools`)
+---
 
-When hosting a shared subscription (e.g. *Spotify Family*: RM 27.90/month × 12 = RM 334.80/year split 4 ways):
-1. **Create a Pool**: Select your **Holding Account** (e.g. *GXBank* where collected cash sits), your **Billing Account** (e.g. *UOB EVOL* credit card), cycle cost, total cycles, and member slots.
-2. **Collect Member Shares (Zero Income Inflation)**: Tapping **Mark Paid** on each friend records a `pool_deposit` into your holding account and increases **Friends' Reserve** (treated as an unearned liability, excluded from Income and Net Worth).
-3. **Fund Your Own Share (Zero Double-Counting)**: Tapping **Fund My Share** records an internal transfer into the holding account and earmarks **My Prefund** without logging an upfront expense.
-4. **Spendable vs. Reserved Safeguard**: Account cards on Home and Manage Accounts show `Reserved` and `Free` balances so pool funds aren't spent by accident.
-5. **Log Monthly Billing Cycles**: Tapping **Log Cycle** posts exact cent-reconciled splits on your billing account (`pool_personal_share` counted in personal Expenses/Velocity, plus `pool_drawdown` excluded from personal Expenses/Velocity) while keeping total card debt 100% accurate for statement import and **Settle Card** repayments. Supports mid-year price hikes, backdated entries, and **Undo Last Cycle**.
+## 8. Prepaid Shared Subscription Pools (`/hub/shared-pools`)
+
+Hosting a shared subscription (e.g., *Spotify Family* at `RM 27.90/month × 12 = RM 334.80/year` split across 4 people) breaks naive expense trackers: friends' upfront transfers look like "Income", your own pre-set-aside cash risks double-counting, and monthly card bills inflate your personal expenses. **Shared Pools** solves all three with strict reserve accounting and atomic RPCs.
+
+### A. Creating a Pool
+
+1. Open **Hub → Shared Pools** and tap **New Pool**.
+2. Fill in the pool configuration:
+   - **Pool Name & Expense Category**: e.g. *Spotify Family* under *Subs*.
+   - **Holding Account (Reserve)**: The liquid bank or e-wallet account where collected funds sit (e.g. *GXBank*).
+   - **Billing Account (Auto-Debit)**: The credit card or bank account that the merchant actually charges each month (e.g. *UOB EVOL*).
+   - **Cycle Cost, Total Cycles, Total Members, My Slots, Billing Day**: e.g. `RM 27.90`, `12` cycles, `4` members, `1` slot for you, billing on day `1`.
+   - **Member Names**: Add each friend's name so individual payment progress is tracked clearly.
+
+### B. Funding Modes: Full Annual Pre-Fund vs. Friends-Only
+
+When creating a pool, choose how your own share is handled:
+- **Full Pre-Fund (Friends + Me)** *(Recommended when setting aside the full year upfront)*:
+  - Tracks **Friends' Reserve** (cash friends sent you) **and** **My Prefund** (your own upfront cash moved into the Holding Account).
+  - Total reserved cash in your Holding Account equals the full remaining annual cost (`Friends' Reserve + My Prefund`), so settling the credit card every month simply pulls the full `RM 27.90` from the Holding Account without dipping into your spending cash.
+- **Friends Reserve Only**:
+  - Tracks only **Friends' Reserve**. You do not pre-fund your own annual share; instead, you pay your monthly share out of regular cash flow when settling each bill while friends' shares draw down from their reserve.
+
+### C. Logging Friend Deposits (`Mark Paid` / `Record Top-Up`)
+
+When a friend transfers their annual share (e.g. `RM 83.70`) into your Holding Account:
+1. Tap **Mark Paid** next to that friend's slot (or **Record Top-Up** if they pay in installments or after a price hike).
+2. Confirm the amount and payment date.
+3. **Accounting Result**:
+   - Records an atomic `pool_deposit` into your Holding Account, increasing its real bank balance and growing **Friends' Reserve**.
+   - **Zero Income Inflation**: `pool_deposit` is excluded from personal Income and Net Worth (`isPersonalIncome` returns `false`) because that money is an unearned reserve held on behalf of your friends.
+
+### D. Funding Your Own Share (`Fund My Share`)
+
+In **Full Pre-Fund** mode, when you transfer your own annual share (`RM 83.70`) from your salary/checking account into the Holding Account:
+1. Tap **Fund My Share** on the pool card.
+2. Select the source account (e.g. *Maybank Current*) and confirm the amount and date.
+3. **Accounting Result**:
+   - Records an internal transfer (`pool_prefund`) into the Holding Account and earmarks the amount as **My Prefund**.
+   - **Zero Double-Counting**: Because this is a transfer rather than an expense, your personal spending is **not** charged upfront — your personal expense is recognized smoothly month-by-month as each billing cycle runs.
+
+### E. Monthly 1-Click Billing (`Log Cycle`) & Card Settlement (`Settle <Card>`)
+
+Each month when the subscription renews:
+1. Tap **Log Cycle X/Y** on the pool card and confirm the billing date (backdated dates are supported).
+2. The atomic `log_shared_pool_cycle` RPC posts exact integer-cent splits onto your **Billing Account**:
+   - **`pool_personal_share`** (e.g. `RM 6.97` or `RM 6.98` alternating across cycles): Counted in your personal Expenses, Analytics, Spending Velocity, Heatmaps, and Monthly Receipts.
+   - **`pool_drawdown`** (e.g. `RM 20.93` or `RM 20.92`): Excluded from all personal expense analytics (`isPersonalExpense` returns `false`), while still adding to the Billing Account's real balance/debt so your credit card total matches the bank statement to the exact cent.
+   - **Final-Cycle Auto-Settlement**: On the final cycle, any 1–5 sen rounding dust is automatically reconciled so both **Friends' Reserve** and **My Prefund** settle cleanly to `0.00`.
+3. **1-Click Settlement**: Immediately after logging a cycle, tap **Settle `<Billing Account>`**:
+   - If the billing account is a **credit card**, this opens the **Pay Credit Card** modal pre-filled with your Holding Account as the source, the billing card as the destination, and the exact cycle cost.
+   - If the billing account is a **bank/e-wallet**, this prompts a 1-tap internal transfer from Holding Account → Billing Account.
+4. **Statement Import Deduplication**: If you later import your bank/card statement in **Hub → Statement Import**, the importer automatically detects charges already logged by a Shared Pool cycle and flags them as duplicates.
+
+### F. Mid-Year Price Hikes (`Edit Cycle Cost`)
+
+If Spotify raises the monthly price mid-year (e.g. from `RM 27.90` to `RM 31.90` at cycle 7):
+1. Tap the pencil icon (**Edit cycle cost**) next to the pool's cycle cost.
+2. Enter the new cycle cost and confirm.
+3. **Result**: All already-completed cycles remain untouched; remaining cycles immediately recalculate their expected per-member shares, and each friend's slot displays any remaining top-up needed (which you can collect via **Record Top-Up**).
+
+### G. Undoing a Cycle (`Undo Last Cycle`)
+
+If you logged a cycle by mistake or on the wrong date:
+1. Expand the pool's cycle history and tap **Undo Last Cycle**.
+2. The atomic `undo_last_shared_pool_cycle` RPC restores the exact `Friends' Reserve` and `My Prefund` cents deducted by that cycle and removes the cycle's ledger transactions.
+3. **Safety Guard**: If a credit card repayment or settled statement already depends on that cycle's card debt, the RPC safely blocks the undo to preserve ledger integrity.
+
+### H. Reading `Reserved` vs. `Free` Cash & Ledger Locks
+
+- **Account Card Breakdown**: On **Home** wallet cards and **Profile → Manage Accounts**, any Holding Account with active pool funds displays:
+  - **`Reserved`**: Total earmarked pool funds (`Friends' Reserve + My Prefund`) that should not be spent on daily purchases.
+  - **`Free`**: True spendable balance (`Account Balance - Reserved`).
+- **Ledger Lock Protection**: Transactions linked to a Shared Pool (`pool_id`) are locked against out-of-band amount, account, type, or delete modifications in **History** and **TransactionModal** — you can still edit notes or categories, while financial reversals must go through **Hub → Shared Pools**.
+- **Safe Account Deletion**: Accounts linked to active pools or holding residual pool reserves cannot be deleted until the pool is completed/cleared.
 
 ---
 
-## 8. Spending Velocity & Monthly Analytics
+## 9. Spending Velocity & Monthly Analytics
 
 The **Stats (`/analytics`)** page provides objective financial analysis:
 
@@ -267,7 +341,7 @@ On days 1 through 7 of every month, a dismissible banner appears on Home offerin
 
 ---
 
-## 9. Offline Operation & Data Synchronization
+## 10. Offline Operation & Data Synchronization
 
 Expense Tracker Pro was engineered from the ground up for high reliability in low-connectivity environments (such as underground MRT transit or flight travel):
 
@@ -281,7 +355,7 @@ Expense Tracker Pro was engineered from the ground up for high reliability in lo
 
 ---
 
-## 10. Account Archiving vs. Account Deletion
+## 11. Account Archiving vs. Account Deletion
 
 Expense Tracker Pro provides two distinct methods to manage old or unused accounts:
 
@@ -302,7 +376,7 @@ If you created a test account and wish to delete it permanently:
 
 ---
 
-## 11. Data Export & Backup
+## 12. Data Export & Backup
 
 To create an external backup or provide records to your accountant:
 1. Navigate to **Stats → Export Data** (or **Profile → Export Data**).

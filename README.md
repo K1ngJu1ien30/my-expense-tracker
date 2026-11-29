@@ -1,14 +1,14 @@
 # Expense Tracker Pro
 
-### Native Multi-Currency Financial Engine & Credit Card Architecture — v3.5.0
+### Native Multi-Currency Financial Engine, Credit Card Hub & Shared Pools — v4.0.0
 
-A production-grade, offline-first personal finance application built with Next.js and compiled to a native Android binary via Capacitor. Engineered with strict integer-cents precision, instant local-first startup, draft-protected transaction entry, double-entry accounting integrity separating cash assets from credit liabilities, a complete optional credit-card lifecycle engine, resilient batched offline synchronization, keyset PostgreSQL pagination, and bank-grade Row Level Security.
+A production-grade, offline-first personal finance application built with Next.js and compiled to a native Android binary via Capacitor. Engineered with strict integer-cents precision, instant local-first startup, draft-protected transaction entry, double-entry accounting integrity separating cash assets from credit liabilities, prepaid shared subscription pools with reserve isolation, a streamlined credit-card lifecycle engine, resilient batched offline synchronization, keyset PostgreSQL pagination, and bank-grade Row Level Security.
 
-> **Quality Baseline (v3.5.0):**
+> **Quality Baseline (v4.0.0):**
 > - TypeScript Strict: `npx tsc --noEmit` → 0 errors
 > - ESLint 9 Flat Config: `npm run lint` → 0 errors / 0 warnings
-> - Next.js Static Export: 16/16 pages statically prerendered to `out/`
-> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "3.5.0"`, `versionCode = 30500`) `BUILD SUCCESSFUL`
+> - Next.js Static Export: 17/17 pages statically prerendered to `out/`
+> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "4.0.0"`, `versionCode = 40000`, debug artifact `Tracker-v4.0.0-debug.apk`)
 
 ---
 
@@ -53,7 +53,7 @@ A production-grade, offline-first personal finance application built with Next.j
 ┌─────────────────────────────────────────────────────────────┐
 │                 Supabase PostgreSQL Backend                 │
 │  - Row Level Security (RLS) on all tables                   │
-│  - 4 Hardened SECURITY DEFINER RPCs (search_path = public)  │
+│  - Hardened SECURITY DEFINER RPCs (search_path = public)    │
 │  - Row-level concurrency locking (FOR UPDATE)               │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -83,7 +83,7 @@ To prevent O(N²) offset scans, memory spikes, and redundant full-history downlo
 The application is structured around a 5-tab bottom navigation dock:
 
 ### 1. Home (`/`)
-- **Main Wallet Card**: Horizontal swipe carousel of active accounts with per-account balances, account kind badges, and native currency indicators.
+- **Main Wallet Card**: Horizontal swipe carousel of active accounts with per-account balances, account kind badges, native currency indicators, and `Reserved` vs. `Free` cash breakdowns whenever Shared Pools hold earmarked reserves.
 - **Financial Position Summary**: Transparent breakdown of **Available Cash**, **Savings**, **Net Total**, **Outstanding Credit Card Balance**, and **Net Financial Position**.
 - **Multi-Currency Breakdown**: Discretely displays balances per currency (`RM`, `SGD`, `USD`, `JPY`, etc.) with alert banners when unrated foreign currencies are excluded from base totals.
 - **Proactive Due Date Banners**: High-priority alerts warning of upcoming statement deadlines (`overdue`, `due_today`, `due_soon`).
@@ -108,10 +108,11 @@ The application is structured around a 5-tab bottom navigation dock:
 Central workspace hosting specialized financial modules:
 - **Heatmap Calendar (`/calendar`)**: GitHub-style daily spending intensity grid.
 - **Financial Planning (`/goals`)**: Pinned savings goals (with celebratory animations), recurring subscriptions, utility bills, food budget, and salary planner.
-- **Credit Cards (`/hub/credit-cards`)**: Multi-card credit limits, utilization progress bars (<30% safe, 30–70% moderate, >70% high, ≥100% over-limit), statement cycles, unbilled transactions, atomic repayments, cashback tracking, and finance charge / APR simulation.
+- **Credit Cards (`/hub/credit-cards`)**: Redesigned card hero with single-line metric tiles and inline utilization bar, `⚙️` Card Settings bottom sheet (Reminder Window, APR Tier, Cashback Rules, Reconcile Bank Charge), compact Statement Cycle & Cashback strips, conditional overdue-only interest alerts, unified `Charges | Repayments` activity card, and smart `Pay Credit Card` presets.
+- **Shared Pools (`/hub/shared-pools`)**: Prepaid shared subscription pool manager supporting **Full Pre-Fund (Friends + Me)** and **Friends Reserve Only** modes, exact integer-cent split reconciliation, `Reserved` vs. `Free` cash isolation, 1-click monthly billing & card settlement, mid-year price hikes, and atomic cycle undo.
 - **Asset Vault (`/vault`)**: Physical equipment registry, serial numbers, warranty expirations, and maintenance logs.
 - **Claims & Splits (`/hub/claims`)**: Reimbursable company expenses and shared split-bills.
-- **Statement Import (`/hub/statement-import`)**: AI-assisted OCR parsing for bank statement PDFs and images.
+- **Statement Import (`/hub/statement-import`)**: AI-assisted OCR parsing for bank statement PDFs and images, with automatic Shared Pool duplicate detection.
 
 ### 5. Profile (`/profile`)
 - **Manage Accounts**: Create, edit, archive, and safely delete accounts with dependency validation.
@@ -152,24 +153,31 @@ Central workspace hosting specialized financial modules:
 
 ---
 
-## 5. Credit Card Engine: Concurrency & Reliability
+## 5. Credit Card Engine & Shared Pools Integrity
 
-### A. Atomic 4-Preset Repayment Engine
+### A. Atomic Smart-Preset Repayment Engine
 
 Credit card repayments are executed through the PostgreSQL RPC `record_credit_card_repayment`, which enforces strict concurrency locking and accounting consistency:
 1. **Row-Level Concurrency Locking**: Locks destination card and source account rows in `user_accounts` and candidate statement rows in `credit_card_statements` `FOR UPDATE`, preventing race conditions during concurrent submissions.
-2. **Live Debt Validation**: Repayment amounts are validated against current live ledger debt; overpayments exceeding current debt (+0.01 tolerance) are rejected.
+2. **Live Debt & Currency Validation**: Validates matching source/card currencies and live ledger debt; overpayments exceeding current debt (+0.01 tolerance) are rejected.
 3. **Idempotency Protection**: The client generates a durable `operationId` UUID persisted across retries in a React ref (`paymentOperationIdRef`). If a network interruption occurs, retrying the submission reuses the original ID, allowing the backend to return the existing record without duplicate deductions.
-4. **The 4 Presets**:
-   - **Statement Balance**: Pays the billed statement to retain the 100% interest-free grace period without prematurely paying unbilled new purchases.
-   - **Minimum Due**: Pays the statutory 5% minimum (floor RM 50.00).
-   - **Custom Amount**: Partial repayment applied via FIFO against the oldest unsettled statement.
+4. **Smart Preset Visibility**:
+   - **Remaining Statement** *(shown when an unpaid statement is open)*: Clears the billed statement to retain the 100% interest-free grace period without prematurely paying unbilled new purchases.
+   - **Minimum Due** *(shown when an unpaid statement has minimum due remaining)*: Pays the statutory 5% minimum (floor RM 50.00).
    - **Full Outstanding**: Clears both statement balance and recent unbilled transactions.
+   - **Custom Amount**: Partial repayment applied via FIFO against the oldest unsettled statement (also supports `CreditCardPaymentPrefill` for 1-click Shared Pool card settlement).
 
-### B. Confirmed Cashback & Offline Statement Queues
+### B. Confirmed Cashback, Conditional Overdue Alerts & Offline Statement Queues
 
 - **Confirmed Cashback**: Posted atomically via `post_credit_card_cashback` as a statement credit or bank deposit; unsafe non-atomic 2-step write fallbacks have been eliminated.
+- **Conditional Overdue Interest Alerts**: Revolving-debt interest and late-fee warnings surface **only** when an issued statement has `due_date < today` and unpaid `statementRemaining > 0`, eliminating false alerts on normal unbilled spend.
 - **Offline Statement Queue**: Failed statement creations during network dropouts are enqueued in `offlineStatementQueue` in `lib/offlineQueue.ts` and auto-flushed upon reconnection.
+
+### C. Shared Pools Reserve Isolation (Migration 017)
+
+- **Atomic Reserve Accounting**: `record_pool_member_payment`, `record_pool_self_prefund`, `log_shared_pool_cycle`, `undo_last_shared_pool_cycle`, `update_shared_pool_cost`, `delete_shared_pool`, and `clear_all_user_ledger_data` execute inside row-locked `SECURITY DEFINER` RPCs with `p_operation_id` idempotency.
+- **Zero Double-Counting**: `isPersonalExpense()` and `isPersonalIncome()` exclude `pool_drawdown` and `pool_deposit` from personal Analytics, Velocity, Heatmaps, Food Budget, and Monthly Receipts while keeping card balances and statement reconciliation exact.
+- **Out-of-Band Ledger Lock**: Transactions carrying a `pool_id` cannot have their amount, accounts, type, status, or pool metadata mutated outside `Hub → Shared Pools`.
 
 ---
 
@@ -222,6 +230,7 @@ All functions specify `SET search_path = public, auth` to prevent search-path in
   14. `014_transactions_keyset_pagination_index.sql` — Partial composite index `(user_id, date DESC, id DESC) WHERE deleted_at IS NULL` for keyset pagination
   15. `015_transactions_delta_sync_updated_at.sql` — `updated_at` column, auto-stamp trigger, and `(user_id, updated_at DESC)` index for incremental delta sync
   16. `016_indexes_and_rpc_alignment.sql` — Missing composite indexes across goals/subscriptions/credit-card tables plus aligned `record_credit_card_repayment` and `post_credit_card_cashback` RPCs
+  17. `017_shared_pools.sql` — Prepaid Shared Subscription Pools (`shared_pools`, `shared_pool_members`, `shared_pool_cycles`, `shared_pool_operations`), additive `transactions.pool_id` / `pool_entry_type` columns, 7 hardened `SECURITY DEFINER` RPCs (including `clear_all_user_ledger_data`), and active pool reserve guards in `check_account_dependencies`
 
 ---
 
@@ -298,8 +307,10 @@ npx cap copy android
 cd android
 .\gradlew.bat assembleDebug
 
-# Output APK location:
+# Gradle output APK location:
 # android/app/build/outputs/apk/debug/app-debug.apk
+# Release-named debug artifact (v4.0.0):
+# Tracker-v4.0.0-debug.apk
 ```
 
 ### Generating a Signed Release APK
