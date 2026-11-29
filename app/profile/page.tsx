@@ -12,6 +12,9 @@ import {
   getUserMetaCacheKey,
   getUserPredictorKey,
   getUserRecentTransactionsCacheKey,
+  getUserSharedPoolCyclesKey,
+  getUserSharedPoolMembersKey,
+  getUserSharedPoolsKey,
   getUserSyncWatermarkKey,
   getUserTransactionsCacheKey,
 } from "@/lib/cacheKeys";
@@ -44,8 +47,8 @@ const switchKey = (fn: () => void) => (e: React.KeyboardEvent) => {
 };
 
 export default function ProfilePage() {
-  const { 
-    userName, setUserName, 
+  const {
+    userName, setUserName,
     currency, setCurrency,
     categories, setCategories, addCategory, deleteCategory,
     accounts, accountObjects, reorderAccounts, addAccount, addCreditCardAccount, updateCreditCardDetails, renameAccount, deleteAccount, toggleArchiveAccount,
@@ -68,8 +71,8 @@ export default function ProfilePage() {
   const [darkMode, setDarkMode] = useState(false);
   const [amoledMode, setAmoledMode] = useState(false);
   useEffect(() => {
-     setDarkMode(document.documentElement.classList.contains('dark') || localStorage.getItem('theme') === 'dark');
-     setAmoledMode(localStorage.getItem('amoled') === 'true');
+    setDarkMode(document.documentElement.classList.contains('dark') || localStorage.getItem('theme') === 'dark');
+    setAmoledMode(localStorage.getItem('amoled') === 'true');
   }, []);
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState("");
@@ -133,9 +136,19 @@ export default function ProfilePage() {
       if (!email) throw new Error("No active session email found.");
       const { error: authError } = await supabase.auth.signInWithPassword({ email, password: clearPassword });
       if (authError) throw new Error("Incorrect password. Data not cleared.");
-      
+
+      // Clear child Shared Pool tables first (ignoring 42P01 if Migration 017 isn't applied yet)
+      const cyclesDel = await supabase.from("shared_pool_cycles").delete().eq("user_id", session.user.id);
+      if (cyclesDel.error && cyclesDel.error.code !== "42P01") throw new Error(cyclesDel.error.message);
+
+      const membersDel = await supabase.from("shared_pool_members").delete().eq("user_id", session.user.id);
+      if (membersDel.error && membersDel.error.code !== "42P01") throw new Error(membersDel.error.message);
+
       const { error } = await supabase.from('transactions').delete().eq('user_id', session.user.id);
       if (error) throw new Error(error.message);
+
+      const poolsDel = await supabase.from("shared_pools").delete().eq("user_id", session.user.id);
+      if (poolsDel.error && poolsDel.error.code !== "42P01") throw new Error(poolsDel.error.message);
 
       // Clear local persistent caches + offline queues so wiped transactions cannot flash back on reload
       try {
@@ -146,12 +159,15 @@ export default function ProfilePage() {
           localforage.removeItem(getUserRecentTransactionsCacheKey(session.user.id)),
           localforage.removeItem(getUserSyncWatermarkKey(session.user.id)),
           localforage.removeItem(getUserPredictorKey(session.user.id)),
+          localforage.removeItem(getUserSharedPoolsKey(session.user.id)),
+          localforage.removeItem(getUserSharedPoolMembersKey(session.user.id)),
+          localforage.removeItem(getUserSharedPoolCyclesKey(session.user.id)),
         ]);
         localStorage.removeItem(getUserMetaCacheKey(session.user.id));
       } catch {
         /* non-fatal */
       }
-      
+
       triggerToast("✅ All data wiped successfully.");
       setShowClearModal(false);
       setClearPassword("");
@@ -174,7 +190,7 @@ export default function ProfilePage() {
       try {
         const pinKey = session?.user?.id ? `app_lock_pin_${session.user.id}` : "app_lock_pin";
         localStorage.setItem(pinKey, pin);
-      } catch {}
+      } catch { }
     }
     togglePin(true);
     setShowPinSetup(false);
@@ -234,14 +250,14 @@ export default function ProfilePage() {
       if (!fridayRevealed) {
         // Reveal
         setFridayRevealed(true);
-        try { localStorage.setItem("friday13_revealed", "true"); } catch {}
+        try { localStorage.setItem("friday13_revealed", "true"); } catch { }
         triggerToast("🎃 A hidden option has appeared…");
         if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate([30, 20, 40]);
       } else if (!enableFridayThe13th) {
         // Re-hide (only allowed when the feature itself is OFF, otherwise
         // it would look like the toggle silently vanished).
         setFridayRevealed(false);
-        try { localStorage.removeItem("friday13_revealed"); } catch {}
+        try { localStorage.removeItem("friday13_revealed"); } catch { }
         triggerToast("🫥 Hidden again.");
         if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(30);
       } else {
@@ -265,12 +281,12 @@ export default function ProfilePage() {
       {/* User Info Section */}
       <div className="flex items-center gap-3 sm:gap-4 mb-4 sm:mb-8">
         <div style={{ backgroundColor: `${accentColor}1A`, borderColor: `${accentColor}33` }} className="w-12 h-12 sm:w-16 sm:h-16 rounded-full overflow-hidden flex items-center justify-center border-2 border-primary/20 shadow-sm shrink-0">
-           <span style={{ color: accentColor }} className="font-black text-xl sm:text-2xl">{userName.charAt(0).toUpperCase()}</span>
+          <span style={{ color: accentColor }} className="font-black text-xl sm:text-2xl">{userName.charAt(0).toUpperCase()}</span>
         </div>
         <div className="flex-1">
           {isEditingName ? (
             <div className="flex items-center gap-2">
-              <input autoFocus value={tempName} onChange={e=>setTempName(e.target.value)} aria-label="User name" className="bg-muted px-2 py-1 rounded text-base sm:text-lg font-bold outline-none w-32 text-foreground" />
+              <input autoFocus value={tempName} onChange={e => setTempName(e.target.value)} aria-label="User name" className="bg-muted px-2 py-1 rounded text-base sm:text-lg font-bold outline-none w-32 text-foreground" />
               <button type="button" aria-label="Save name" style={{ backgroundColor: accentColor }} onClick={saveName} className="p-1.5 sm:p-2 text-primary-foreground rounded-md shadow-soft"><Check className="w-4 h-4" aria-hidden="true" /></button>
             </div>
           ) : (
@@ -293,20 +309,20 @@ export default function ProfilePage() {
               <span className="font-semibold text-foreground text-sm">Base Currency</span>
             </div>
             <div className="flex bg-muted/60 p-1 rounded-xl">
-               {["RM", "SGD", "USD", "JPY"].map(cur => (
-                 <button 
-                   key={cur}
-                   onClick={() => {
-                     setCurrency(cur);
-                     triggerToast("Currency: " + cur);
-                     if(typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(20);
-                   }}
-                   style={currency === cur ? { backgroundColor: accentColor, color: '#fff' } : {}}
-                   className={`px-3 py-1.5 text-[10px] font-black tracking-wider rounded-lg transition-all ${currency === cur ? 'shadow-sm scale-110 z-10' : 'text-muted-foreground hover:text-foreground'}`}
-                 >
-                   {cur}
-                 </button>
-               ))}
+              {["RM", "SGD", "USD", "JPY"].map(cur => (
+                <button
+                  key={cur}
+                  onClick={() => {
+                    setCurrency(cur);
+                    triggerToast("Currency: " + cur);
+                    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(20);
+                  }}
+                  style={currency === cur ? { backgroundColor: accentColor, color: '#fff' } : {}}
+                  className={`px-3 py-1.5 text-[10px] font-black tracking-wider rounded-lg transition-all ${currency === cur ? 'shadow-sm scale-110 z-10' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  {cur}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -316,25 +332,25 @@ export default function ProfilePage() {
       <div>
         <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 px-2">Personalization</h3>
         <div className="bg-card rounded-3xl shadow-soft border border-border/40 overflow-hidden relative">
-        
+
           <div className="w-full flex w-full items-center justify-between p-4 border-b border-border/40 active:bg-muted/50 transition-colors text-left relative">
             <div className="flex items-center gap-3">
               <div className="bg-pink-500/10 p-2 rounded-xl text-pink-500"><Palette className="w-5 h-5" /></div>
               <span className="font-semibold text-foreground text-sm">Accent Color</span>
             </div>
             <div className="flex gap-2">
-               {ACCENT_COLORS.map(color => (
-                 <button 
-                   key={color.name}
-                   onClick={() => {
-                     setAccentColor(color.hex);
-                     triggerToast(`Accent changed to ${color.name}`);
-                     if(typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(20);
-                   }}
-                   style={{ backgroundColor: color.hex }}
-                   className={`w-6 h-6 rounded-full transition-all ${accentColor === color.hex ? 'scale-125 shadow-md shadow-black/20 border-2 border-white dark:border-card' : 'opacity-50 hover:opacity-100 hover:scale-110'}`}
-                 />
-               ))}
+              {ACCENT_COLORS.map(color => (
+                <button
+                  key={color.name}
+                  onClick={() => {
+                    setAccentColor(color.hex);
+                    triggerToast(`Accent changed to ${color.name}`);
+                    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(20);
+                  }}
+                  style={{ backgroundColor: color.hex }}
+                  className={`w-6 h-6 rounded-full transition-all ${accentColor === color.hex ? 'scale-125 shadow-md shadow-black/20 border-2 border-white dark:border-card' : 'opacity-50 hover:opacity-100 hover:scale-110'}`}
+                />
+              ))}
             </div>
           </div>
 
@@ -342,11 +358,11 @@ export default function ProfilePage() {
             <div className={`flex items-center gap-3 ${hasSavingsAccount ? '' : 'opacity-50'}`}>
               <div className="bg-emerald-500/10 p-2 rounded-xl text-emerald-500"><PiggyBank className="w-5 h-5" /></div>
               <div>
-                 <span className="font-semibold text-foreground text-sm block">Include Savings in Total</span>
-                 {!hasSavingsAccount && <p className="text-[10px] text-muted-foreground leading-none mt-0.5">Requires &lsquo;Savings&rsquo; account</p>}
+                <span className="font-semibold text-foreground text-sm block">Include Savings in Total</span>
+                {!hasSavingsAccount && <p className="text-[10px] text-muted-foreground leading-none mt-0.5">Requires &lsquo;Savings&rsquo; account</p>}
               </div>
             </div>
-            <button 
+            <button
               disabled={!hasSavingsAccount}
               onClick={() => toggleIncludeSavings(!includeSavings)}
               className={`w-12 h-6 rounded-full relative transition-colors ${includeSavings && hasSavingsAccount ? 'bg-primary' : 'bg-muted-foreground/30'}`}
@@ -371,7 +387,7 @@ export default function ProfilePage() {
             </div>
             <ChevronRight className="w-5 h-5 text-muted-foreground" />
           </button>
-          
+
           <div
             role="switch"
             aria-checked={darkMode}
@@ -619,28 +635,28 @@ export default function ProfilePage() {
           {/* Friday the 13th auto-Derry trigger — HIDDEN unless revealed via
               long-press on the "Personality & Fun" heading. */}
           {fridayRevealed && (
-          <div
-            role="switch"
-            aria-checked={enableFridayThe13th}
-            aria-label="Friday the 13th horror sequence"
-            tabIndex={0}
-            onKeyDown={switchKey(() => toggleFridayThe13th(!enableFridayThe13th))}
-            className="w-full flex items-center justify-between p-4 active:bg-muted/50 transition-colors cursor-pointer"
-            onClick={() => toggleFridayThe13th(!enableFridayThe13th)}
-          >
-            <div className="flex items-center gap-3">
-              <div className="bg-red-500/10 p-2 rounded-xl text-red-500">
-                <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+            <div
+              role="switch"
+              aria-checked={enableFridayThe13th}
+              aria-label="Friday the 13th horror sequence"
+              tabIndex={0}
+              onKeyDown={switchKey(() => toggleFridayThe13th(!enableFridayThe13th))}
+              className="w-full flex items-center justify-between p-4 active:bg-muted/50 transition-colors cursor-pointer"
+              onClick={() => toggleFridayThe13th(!enableFridayThe13th)}
+            >
+              <div className="flex items-center gap-3">
+                <div className="bg-red-500/10 p-2 rounded-xl text-red-500">
+                  <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <span className="font-semibold text-foreground text-sm block">Friday the 13th Mode</span>
+                  <p className="text-[10px] text-muted-foreground leading-none mt-0.5">Auto-trigger the Derry sequence at 13:13 on Fri 13 — not for everyone</p>
+                </div>
               </div>
-              <div>
-                <span className="font-semibold text-foreground text-sm block">Friday the 13th Mode</span>
-                <p className="text-[10px] text-muted-foreground leading-none mt-0.5">Auto-trigger the Derry sequence at 13:13 on Fri 13 — not for everyone</p>
-              </div>
+              <button aria-hidden="true" tabIndex={-1} className={`w-12 h-7 rounded-full transition-colors relative flex items-center pointer-events-none ${enableFridayThe13th ? 'border-transparent' : 'bg-muted border border-border'}`} style={enableFridayThe13th ? { backgroundColor: accentColor } : {}}>
+                <div className={`w-5 h-5 bg-card rounded-full shadow-sm absolute transition-transform ${enableFridayThe13th ? 'translate-x-[24px]' : 'translate-x-[3px]'}`} />
+              </button>
             </div>
-            <button aria-hidden="true" tabIndex={-1} className={`w-12 h-7 rounded-full transition-colors relative flex items-center pointer-events-none ${enableFridayThe13th ? 'border-transparent' : 'bg-muted border border-border'}`} style={enableFridayThe13th ? { backgroundColor: accentColor } : {}}>
-              <div className={`w-5 h-5 bg-card rounded-full shadow-sm absolute transition-transform ${enableFridayThe13th ? 'translate-x-[24px]' : 'translate-x-[3px]'}`} />
-            </button>
-          </div>
           )}
 
         </div>
@@ -742,12 +758,12 @@ export default function ProfilePage() {
       </div>
 
 
-      
+
       {/* Data Management Section */}
       <div>
         <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 px-2">Data Management</h3>
         <div className="bg-card rounded-3xl shadow-soft border border-border/40 overflow-hidden">
-          
+
           <Link href="/hub/statement-import" className="w-full flex items-center justify-between p-4 border-b border-border/40 active:bg-muted/50 transition-colors text-left cursor-pointer">
             <div className="flex items-center gap-3">
               <div className="bg-rose-500/10 p-2 rounded-xl text-rose-500"><Upload className="w-5 h-5" /></div>
@@ -777,7 +793,7 @@ export default function ProfilePage() {
             </div>
             <ChevronRight className="w-5 h-5 text-muted-foreground" />
           </button>
-          
+
           <button onClick={() => { setClearPassword(""); setShowClearModal(true); }} className="w-full flex items-center justify-between p-4 active:bg-red-50 dark:active:bg-red-900/10 transition-colors text-left group cursor-pointer">
             <div className="flex items-center gap-3">
               <div className="bg-red-500/10 p-2 rounded-xl text-red-500 group-hover:bg-red-500/20 transition-colors"><Trash2 className="w-5 h-5" /></div>
@@ -790,7 +806,7 @@ export default function ProfilePage() {
       {/* Log Out */}
       <div>
         <div className="bg-card rounded-3xl shadow-soft border border-border/40 overflow-hidden">
-          <button 
+          <button
             onClick={handleLogout}
             className="w-full flex items-center gap-3 p-4 text-left cursor-pointer active:bg-red-50 dark:active:bg-red-900/10 transition-colors group"
           >

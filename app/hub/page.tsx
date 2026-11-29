@@ -5,12 +5,13 @@ import { ChevronRight, Calendar as CalendarIcon } from "lucide-react";
 import Link from "next/link";
 import { useAppData } from "@/lib/context";
 import { convertCurrencySafe } from "@/lib/balance";
+import { isPersonalExpense } from "@/lib/sharedPools";
 import { getHeatmapTileStyle } from "@/lib/heatmap";
 
 export default function HubPage() {
   const {
     accentColor, enableFoodBudget, enableSalaryPlanner, isVaultEnabled,
-    isClaimsEnabled, transactions, accountObjects, currency, exchangeRates,
+    isClaimsEnabled, transactions, accountObjects, sharedPools, currency, exchangeRates, formatCurrency,
   } = useAppData();
 
   const accountCurrencyMap = useMemo(() => {
@@ -43,7 +44,7 @@ export default function HubPage() {
   const dailyExpensesMap = useMemo(() => {
     const map = new Map<string, number>();
     transactions.forEach((t) => {
-      if (t.type !== "Expense" || t.deleted_at) return;
+      if (!isPersonalExpense(t)) return;
       const d = new Date(t.date);
       if (isNaN(d.getTime())) return;
 
@@ -109,6 +110,28 @@ export default function HubPage() {
       color: "bg-amber-500/10",
       enabled: isClaimsEnabled,
       sub: [],
+    },
+    {
+      href: "/hub/shared-pools",
+      icon: "🤝",
+      title: "Shared Pools",
+      description: "Prepaid shared subscriptions & reserve safeguards",
+      color: "bg-teal-500/10",
+      enabled: true,
+      sub: (() => {
+        const active = sharedPools.filter((p) => p.status !== "completed");
+        if (active.length === 0) return [];
+        const reservedCents = active.reduce(
+          (sum, p) =>
+            sum +
+            Math.round(Number(p.friendsReserveBalance || 0) * 100) +
+            Math.round(Number(p.userPrefundBalance || 0) * 100),
+          0
+        );
+        const badges = [`${active.length} Active Pool${active.length > 1 ? "s" : ""}`];
+        if (reservedCents > 0) badges.push(`${formatCurrency(reservedCents / 100)} Reserved`);
+        return badges;
+      })(),
     },
     {
       href: "/calendar",

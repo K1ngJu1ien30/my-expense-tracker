@@ -10,6 +10,7 @@ import { NativeHaptics } from "@/lib/haptics";
 import { getTimeTheme } from "@/lib/timeTheme";
 import MonthlyReceiptModal from "@/components/MonthlyReceiptModal";
 import { calculateFinancialPosition, convertCurrencySafe, isSavingsAccount } from "@/lib/balance";
+import { isPersonalExpense, isPersonalIncome } from "@/lib/sharedPools";
 import type { AccountKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { deriveCreditCardReminders } from "@/lib/creditCardReminders";
@@ -89,6 +90,7 @@ export default function Dashboard() {
     statements,
     creditCardPayments,
     creditCardAllocations,
+    sharedPools,
     exchangeRates,
   } = useAppData();
   const pinnedGoals = useMemo(
@@ -215,8 +217,17 @@ export default function Dashboard() {
       includeSavings,
       baseCurrency: currency,
       liveRates: exchangeRates,
+      sharedPools,
     });
-  }, [accountObjects, transactions, includeSavings, currency, exchangeRates]);
+  }, [accountObjects, transactions, includeSavings, currency, exchangeRates, sharedPools]);
+
+  const breakdownByName = useMemo(() => {
+    const map = new Map<string, (typeof financialPosition.breakdownList)[number]>();
+    for (const b of financialPosition.breakdownList) {
+      map.set(b.accountName.trim().toLowerCase(), b);
+    }
+    return map;
+  }, [financialPosition]);
 
   // === Single-pass transaction computation (Today/Week stats & Trend data) ===
   const dashData = useMemo(() => {
@@ -262,12 +273,12 @@ export default function Dashboard() {
       const amtCents = Math.round(baseAmount * 100);
 
       // Pending income
-      if (t.type === "Income" && t.status === "pending") {
+      if (isPersonalIncome(t) && t.status === "pending") {
         pendingIncomeCents += amtCents;
       }
 
       // Today & weekly expense totals
-      if (t.type === "Expense" && (!isSavingsAcc || includeSavings)) {
+      if (isPersonalExpense(t) && (!isSavingsAcc || includeSavings)) {
         if (txTime >= startOfToday && txTime < startOfTomorrow) {
           todayTotalCents += amtCents;
           todayTxs.push(t);
@@ -282,9 +293,11 @@ export default function Dashboard() {
         const d = new Date(txTime);
         const dateKey = `${d.getMonth() + 1}/${d.getDate()}`;
         if (trendMap[dateKey]) {
-          if (t.type === "Income") trendMap[dateKey].income += baseAmount;
-          if (t.type === "Expense") trendMap[dateKey].value += baseAmount;
-          trendMap[dateKey].transactions += 1;
+          if (isPersonalIncome(t)) trendMap[dateKey].income += baseAmount;
+          if (isPersonalExpense(t)) trendMap[dateKey].value += baseAmount;
+          if (isPersonalIncome(t) || isPersonalExpense(t) || t.type === "Transfer") {
+            trendMap[dateKey].transactions += 1;
+          }
         }
       }
     });
@@ -395,10 +408,16 @@ export default function Dashboard() {
 
     const officialCards = visibleAccountNames.map(name => {
       const accObj = accountLookup.byNameLower.get(name.trim().toLowerCase());
+      const bd = breakdownByName.get(name.trim().toLowerCase());
       const isSavings = accObj ? isSavingsAccount(accObj) : isSavingsAccount({ name });
+      const balance = accountBalances[name] !== undefined ? accountBalances[name] : (Number(accObj?.openingBalance || 0));
+      const reservedBalance = bd?.reservedBalance || 0;
+      const spendableBalance = bd?.spendableBalance ?? Math.round((balance - reservedBalance) * 100) / 100;
       return {
         name,
-        balance: accountBalances[name] !== undefined ? accountBalances[name] : (Number(accObj?.openingBalance || 0)),
+        balance,
+        reservedBalance,
+        spendableBalance,
         kind: isSavings ? ('savings' as const) : (accObj?.kind || 'bank'),
         currencyCode: accObj?.currencyCode || currency,
       };
@@ -419,12 +438,14 @@ export default function Dashboard() {
       .map(([name, balance]) => ({
         name,
         balance,
+        reservedBalance: 0,
+        spendableBalance: balance,
         kind: (isSavingsAccount({ name }) ? 'savings' : 'bank') as AccountKind,
         currencyCode: currency,
       }));
 
     return [...officialCards, ...ghostCards];
-  }, [accountBalances, accounts, accountObjects, accountLookup, includeSavings, currency]);
+  }, [accountBalances, accounts, accountObjects, accountLookup, breakdownByName, includeSavings, currency]);
 
   const getCurrencyPrefix = (accountName: string) => {
     const accObj = accountLookup.byNameLower.get(accountName.trim().toLowerCase());
@@ -553,8 +574,8 @@ export default function Dashboard() {
                 urgentReminder.urgency === "overdue"
                   ? "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400"
                   : urgentReminder.urgency === "due_today"
-                  ? "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400"
-                  : "bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400"
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400"
+                    : "bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400"
               )}
             >
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -564,8 +585,8 @@ export default function Dashboard() {
                     urgentReminder.urgency === "overdue"
                       ? "bg-rose-500 animate-pulse"
                       : urgentReminder.urgency === "due_today"
-                      ? "bg-amber-500"
-                      : "bg-blue-500"
+                        ? "bg-amber-500"
+                        : "bg-blue-500"
                   )}
                 >
                   {urgentReminder.urgency === "overdue" ? (
@@ -580,8 +601,8 @@ export default function Dashboard() {
                       {urgentReminder.urgency === "overdue"
                         ? `Overdue (${Math.abs(urgentReminder.daysRemaining)}d)`
                         : urgentReminder.urgency === "due_today"
-                        ? "Due Today"
-                        : `Due in ${urgentReminder.daysRemaining}d`}
+                          ? "Due Today"
+                          : `Due in ${urgentReminder.daysRemaining}d`}
                     </span>
                     <span className="text-xs font-bold truncate text-foreground">
                       {urgentReminder.cardName}
@@ -669,7 +690,7 @@ export default function Dashboard() {
           >
             <div className="absolute top-0 right-0 w-48 h-48 bg-white/5 rounded-full blur-2xl -mr-16 -mt-16 pointer-events-none" />
             <div className="absolute bottom-0 left-0 w-32 h-32 bg-white/5 rounded-full blur-xl -ml-12 -mb-12 pointer-events-none" />
-            
+
             {derryActive ? (
               <>
                 <p className="text-primary-foreground/70 font-medium mb-1 relative z-10 text-xs sm:text-sm">🎈</p>
@@ -679,7 +700,7 @@ export default function Dashboard() {
               <>
                 {/* Per-account balances — carousel on mobile, responsive grid on desktop */}
                 <div className="relative z-10 -mx-1 px-1 flex lg:grid lg:grid-cols-2 xl:grid-cols-3 overflow-x-auto lg:overflow-x-visible snap-x snap-mandatory scroll-pl-1 hide-scrollbar gap-3 sm:gap-3.5 pb-2 sm:pb-2.5 mb-3.5 sm:mb-4">
-                  {orderedAccountCards.map(({ name, balance, kind }) => (
+                  {orderedAccountCards.map(({ name, balance, reservedBalance, spendableBalance, kind }) => (
                     <div key={name} className="flex-shrink-0 w-fit min-w-[140px] sm:min-w-[155px] lg:w-full lg:min-w-0 p-3 sm:p-3.5 pr-4 sm:pr-5 bg-gray-800/65 rounded-2xl snap-start border border-gray-700/50 hover:border-gray-600 transition-colors">
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="text-gray-300 text-[11px] font-bold uppercase tracking-wider block truncate">{name}</span>
@@ -711,6 +732,16 @@ export default function Dashboard() {
                             : `${getCurrencyPrefix(name)} •••••`
                         }
                       </span>
+                      {reservedBalance > 0 && (
+                        <span className="text-[9px] sm:text-[10px] font-semibold text-teal-300/90 block mt-0.5 whitespace-nowrap">
+                          {isGodMode
+                            ? `Reserved: ${getCurrencyPrefix(name)} 0.00`
+                            : balanceRevealed
+                              ? `Reserved: ${formatAccountBalance(name, reservedBalance)} · Free: ${formatAccountBalance(name, spendableBalance)}`
+                              : `Reserved: ${getCurrencyPrefix(name)} •••`
+                          }
+                        </span>
+                      )}
                     </div>
                   ))}
                   {orderedAccountCards.length === 0 && (
@@ -720,9 +751,8 @@ export default function Dashboard() {
 
                 {/* Net Total */}
                 <div
-                  className={`relative z-10 pt-3.5 sm:pt-4 border-t border-white/10 flex items-center justify-between ${
-                    !isGodMode && balanceRevealed && totalBalance < 0 ? "animate-glitch" : ""
-                  }`}
+                  className={`relative z-10 pt-3.5 sm:pt-4 border-t border-white/10 flex items-center justify-between ${!isGodMode && balanceRevealed && totalBalance < 0 ? "animate-glitch" : ""
+                    }`}
                 >
                   <div className="flex flex-col">
                     <span className="text-gray-300 text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
@@ -738,13 +768,17 @@ export default function Dashboard() {
                         Converted to {currency}
                       </span>
                     )}
+                    {(financialPosition.totalFriendsReserveLiability || 0) > 0 && balanceRevealed && !isGodMode && (
+                      <span className="text-[9px] sm:text-[10px] text-teal-300/85 font-medium">
+                        Excl. {formatCurrency(financialPosition.totalFriendsReserveLiability || 0)} friends&apos; pool reserve
+                      </span>
+                    )}
                   </div>
                   <span
-                    className={`text-base sm:text-lg font-bold tracking-tight ${
-                      !isGodMode && balanceRevealed && totalBalance > 1_000_000
+                    className={`text-base sm:text-lg font-bold tracking-tight ${!isGodMode && balanceRevealed && totalBalance > 1_000_000
                         ? "rich-sparkle text-amber-300"
                         : "text-white"
-                    }`}
+                      }`}
                   >
                     {isGodMode
                       ? `${currency} 99,999,999.00`
@@ -777,7 +811,7 @@ export default function Dashboard() {
                 )}
               </>
             )}
-            
+
             {pendingIncome > 0 && !derryActive && (
               <div className="relative z-10 mt-3 sm:mt-3.5">
                 <div className="flex items-center gap-1.5 sm:gap-2 bg-amber-400/20 px-3 py-1 rounded-full backdrop-blur-md w-fit">
@@ -805,15 +839,15 @@ export default function Dashboard() {
             <div className="h-[155px] sm:h-[175px] lg:h-[210px] w-full" style={{ minWidth: 0 }}>
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <LineChart data={dynamicTrendData}>
-                  <Line 
-                    type="monotone" 
-                    dataKey="value" 
-                    stroke="var(--foreground)" 
-                    strokeWidth={2.5} 
+                  <Line
+                    type="monotone"
+                    dataKey="value"
+                    stroke="var(--foreground)"
+                    strokeWidth={2.5}
                     dot={false}
-                    activeDot={{ r: 5, fill: "var(--foreground)" }} 
+                    activeDot={{ r: 5, fill: "var(--foreground)" }}
                   />
-                  <Tooltip 
+                  <Tooltip
                     content={<CustomTooltip />}
                     cursor={{ stroke: 'var(--border)', strokeWidth: 1.5, strokeDasharray: '4 4', fill: 'transparent' }}
                   />
@@ -958,8 +992,8 @@ export default function Dashboard() {
                         creditCardSummary.utilization > 70
                           ? "bg-rose-500"
                           : creditCardSummary.utilization > 30
-                          ? "bg-amber-500"
-                          : "bg-emerald-500"
+                            ? "bg-amber-500"
+                            : "bg-emerald-500"
                       )}
                       style={{
                         width: `${Math.min(100, Math.max(2, creditCardSummary.utilization))}%`,
@@ -996,11 +1030,11 @@ export default function Dashboard() {
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="text-xs sm:text-sm font-bold text-primary font-mono">{currency} {g.current.toLocaleString()} <span className="text-muted-foreground font-medium text-[10px]">/ {g.target >= 1000 ? `${g.target/1000}k` : g.target}</span></p>
+                      <p className="text-xs sm:text-sm font-bold text-primary font-mono">{currency} {g.current.toLocaleString()} <span className="text-muted-foreground font-medium text-[10px]">/ {g.target >= 1000 ? `${g.target / 1000}k` : g.target}</span></p>
                     </div>
                   </div>
                   <div className="h-2 sm:h-2.5 bg-muted rounded-full overflow-hidden">
-                    <motion.div 
+                    <motion.div
                       initial={{ width: 0 }}
                       animate={{ width: `${g.target > 0 ? Math.min(Math.max((g.current / g.target) * 100, 0), 100) : 0}%` }}
                       transition={{ duration: 1, ease: "easeOut", delay: 0.1 }}

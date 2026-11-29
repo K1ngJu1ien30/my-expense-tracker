@@ -7,6 +7,7 @@ import { useAppData } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import type { Transaction, CreditCardTxType } from "@/lib/types";
 import CustomSelect from "@/components/CustomSelect";
+import { findPoolMatchForStatementRow } from "@/lib/sharedPools";
 import { roundCurrency } from "@/lib/utils";
 
 export const STATEMENT_PROMPT_STRING = `Parse the uploaded bank statement(s) into JSON. One or more files may be attached.
@@ -64,10 +65,11 @@ export type ParsedImportItem = {
   category: string;
   account: string;
   selected: boolean;
+  poolMatchReason?: string;
 };
 
 export default function StatementImportPage() {
-  const { categories, accounts, accountObjects, addTransactionsBatch, triggerToast, accentColor, formatCurrency } = useAppData();
+  const { categories, accounts, accountObjects, transactions, addTransactionsBatch, triggerToast, accentColor, formatCurrency } = useAppData();
   const activeAccent = accentColor || "#3b82f6";
 
   const [copied, setCopied] = useState(false);
@@ -179,8 +181,8 @@ export default function StatementImportPage() {
       const rawTxs = Array.isArray(parsed.transactions)
         ? parsed.transactions
         : Array.isArray(parsed)
-        ? parsed
-        : null;
+          ? parsed
+          : null;
 
       if (!rawTxs || rawTxs.length === 0) {
         setParseError("No 'transactions' array found in the JSON object.");
@@ -227,15 +229,27 @@ export default function StatementImportPage() {
           }
         }
 
+        const matchedAcc = accountObjects.find(
+          (a) => a.name.trim().toLowerCase() === acc.trim().toLowerCase()
+        );
+        const txType = isExpense ? "Expense" : "Income";
+        const poolMatch = findPoolMatchForStatementRow(
+          { date: dateStr, amount: absAmount, type: txType },
+          matchedAcc?.id,
+          matchedAcc?.name || acc,
+          transactions
+        );
+
         mappedItems.push({
           id: `import-${idx}-${Date.now()}`,
           date: dateStr,
           note: desc,
           amount: absAmount,
-          type: isExpense ? "Expense" : "Income",
+          type: txType,
           category: cat,
           account: acc,
-          selected: true,
+          selected: !poolMatch.matched,
+          poolMatchReason: poolMatch.reason,
         });
       });
 
@@ -388,9 +402,8 @@ export default function StatementImportPage() {
           type="button"
           onClick={handleCopyPrompt}
           style={copied ? {} : { backgroundColor: activeAccent }}
-          className={`w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2.5 transition-all shadow-md active:scale-[0.98] ${
-            copied ? "bg-emerald-500 text-white" : "text-white"
-          }`}
+          className={`w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2.5 transition-all shadow-md active:scale-[0.98] ${copied ? "bg-emerald-500 text-white" : "text-white"
+            }`}
         >
           {copied ? (
             <>
@@ -506,11 +519,10 @@ export default function StatementImportPage() {
             {parsedItems.map((item) => (
               <div
                 key={item.id}
-                className={`p-3.5 rounded-2xl border transition-all space-y-2.5 ${
-                  item.selected
+                className={`p-3.5 rounded-2xl border transition-all space-y-2.5 ${item.selected
                     ? "bg-muted/40 border-border/60"
                     : "bg-muted/10 border-border/20 opacity-60"
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -521,15 +533,21 @@ export default function StatementImportPage() {
                       className="w-4 h-4 rounded border-border text-primary focus:ring-0 cursor-pointer"
                     />
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">{item.note}</p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-xs font-bold text-foreground truncate">{item.note}</p>
+                        {item.poolMatchReason && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-400 shrink-0">
+                            {item.poolMatchReason}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[10px] text-muted-foreground font-semibold">{item.date}</p>
                     </div>
                   </div>
 
                   <span
-                    className={`text-xs font-black shrink-0 ${
-                      item.type === "Expense" ? "text-rose-500" : "text-emerald-500"
-                    }`}
+                    className={`text-xs font-black shrink-0 ${item.type === "Expense" ? "text-rose-500" : "text-emerald-500"
+                      }`}
                   >
                     {item.type === "Expense" ? "-" : "+"}
                     {formatCurrency(item.amount)}

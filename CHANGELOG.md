@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.6.0] — Prepaid Shared Subscription Pools (Hub Module) — 2026-11-29
+
+Added a dedicated **Shared Pools** module (`app/hub/shared-pools`) to manage prepaid multi-member subscriptions with strict reserve isolation and zero double-counting across balances, Net Worth, Spending Velocity, Analytics, Monthly Receipts, and Statement Import.
+
+### 🤝 Shared Pools & Accounting Integrity
+- **Migration 017 (`supabase/migrations/017_shared_pools.sql`) & `supabase/schema.sql` Sync**:
+  - Added `shared_pools`, `shared_pool_members`, and `shared_pool_cycles` tables with strict RLS (`auth.uid() = user_id`), composite `ON DELETE RESTRICT` foreign keys to `user_accounts`, and non-negative reserve constraints.
+  - Extended `transactions` additively with `pool_id` and `pool_entry_type` (`pool_deposit`, `pool_prefund`, `pool_drawdown`, `pool_personal_share`) and partial index `idx_transactions_user_pool`, preserving keyset pagination (`014`) and delta-sync triggers (`015`).
+  - Added atomic `SECURITY DEFINER` RPCs (`record_pool_member_payment`, `record_pool_self_prefund`, `log_shared_pool_cycle`, `undo_last_shared_pool_cycle`, `update_shared_pool_cost`) with deterministic `FOR UPDATE` locking, idempotency on `p_operation_id`, `013` repayment safeguards on cycle undo, and hardened `check_account_dependencies` to block deleting accounts holding active pool reserves.
+- **Exact Integer-Cent Split & Reserve Engine (`lib/sharedPools.ts`, `lib/balance.ts`, `lib/velocity.ts`)**:
+  - Alternates half-sen/repeating-decimal cycles (e.g., `6.97/6.98` vs `20.93/20.92`) with final-cycle auto-settlement to exact `0.00`.
+  - Excludes `pool_deposit` from personal Income/Net Worth and excludes `pool_drawdown` from personal Expenses, Analytics, Heatmaps, Monthly Receipts, and Velocity while keeping full credit card debt & cashback calculations exact.
+  - Surfaces `Reserved: RM X · Free: RM Y` breakdowns on Home Wallet cards and Manage Accounts.
+- **Out-of-Band Guards, Pre-Filled Card Settlement & Statement Import Dedup**:
+  - Locked amount/account/type edits and direct deletion on `pool_id` transactions in `TransactionModal`, `useMoneyState`, and History.
+  - Added `CreditCardPaymentPrefill` support to `CreditCardPaymentModal` for 1-click `Holding → Card` bill settlement, plus automatic duplicate detection in Statement Import.
+
+---
+
 ## [3.5.0] — Performance, Startup Fluidity & Input Reliability — 2026-11-19
 
 A comprehensive engineering and performance release focused on instant local-first startup, rock-solid transaction input reliability, true keyset database pagination, batched offline synchronization, and silky-smooth mobile WebView fluidity.

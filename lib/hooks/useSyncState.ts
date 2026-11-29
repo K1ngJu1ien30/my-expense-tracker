@@ -101,6 +101,8 @@ function stripMigration007Columns(tx: Record<string, unknown>): Record<string, u
   const copy = { ...tx };
   delete copy.credit_card_tx_type;
   delete copy.statement_id;
+  delete copy.pool_id;
+  delete copy.pool_entry_type;
   return copy;
 }
 
@@ -271,7 +273,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
   );
 
   // Ref for invoking syncOfflineQueue from inside refreshData without circular deps
-  const syncOfflineQueueRef = useRef<(explicitUserId?: string) => Promise<void>>(async () => {});
+  const syncOfflineQueueRef = useRef<(explicitUserId?: string) => Promise<void>>(async () => { });
 
   // ─── refreshData (delta-first background network sync) ─────────────────
   const refreshData = useCallback(
@@ -356,15 +358,15 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
             onFirstPage: hasLocalTxs
               ? undefined
               : (firstBatch) => {
-                  if (activeUserIdRef.current && activeUserIdRef.current !== currentUser.id) return;
-                  const withLocal = applyLocalTxOverrides(
-                    firstBatch,
-                    s.localTxTracker,
-                    refreshStartEpoch,
-                    false
-                  ).rows;
-                  s.setTransactions(withLocal);
-                },
+                if (activeUserIdRef.current && activeUserIdRef.current !== currentUser.id) return;
+                const withLocal = applyLocalTxOverrides(
+                  firstBatch,
+                  s.localTxTracker,
+                  refreshStartEpoch,
+                  false
+                ).rows;
+                s.setTransactions(withLocal);
+              },
           });
 
           const maxUpdated = extractMaxUpdatedAt(allRows);
@@ -628,7 +630,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
           void writeCachedTransactions(currentUser.id, reconciledTransactions);
         }
         if (txSyncResult.nextWatermark) {
-          void localforage.setItem(watermarkKey, txSyncResult.nextWatermark).catch(() => {});
+          void localforage.setItem(watermarkKey, txSyncResult.nextWatermark).catch(() => { });
         }
 
         // Category predictor bootstrap (detached, never blocks UI)
@@ -636,7 +638,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
           const scheduleIdle =
             typeof window !== "undefined" && "requestIdleCallback" in window
               ? (cb: () => void) =>
-                  (window as unknown as { requestIdleCallback: (fn: () => void) => void }).requestIdleCallback(cb)
+                (window as unknown as { requestIdleCallback: (fn: () => void) => void }).requestIdleCallback(cb)
               : (cb: () => void) => setTimeout(cb, 0);
           scheduleIdle(() => {
             void loadModel(currentUser.id)
@@ -722,6 +724,8 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
                       ...(retry.data[0] as Transaction),
                       credit_card_tx_type: tx.credit_card_tx_type,
                       statement_id: tx.statement_id,
+                      pool_id: tx.pool_id,
+                      pool_entry_type: tx.pool_entry_type,
                     });
                   }
                   continue;
@@ -780,7 +784,15 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
               batch.forEach(markAck);
               if (Array.isArray(retry.data)) {
                 const ccMetaById = new Map(
-                  batch.map(tx => [tx.id, { credit_card_tx_type: tx.credit_card_tx_type, statement_id: tx.statement_id }])
+                  batch.map(tx => [
+                    tx.id,
+                    {
+                      credit_card_tx_type: tx.credit_card_tx_type,
+                      statement_id: tx.statement_id,
+                      pool_id: tx.pool_id,
+                      pool_entry_type: tx.pool_entry_type,
+                    },
+                  ])
                 );
                 for (const row of retry.data as Transaction[]) {
                   const meta = ccMetaById.get(row.id);
@@ -892,7 +904,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
             }
           });
           if (cancelled) {
-            listener.remove().catch(() => {});
+            listener.remove().catch(() => { });
           } else {
             nativeNetHandle = listener;
           }
@@ -904,9 +916,9 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
               wasOfflineRef.current = offlineNow;
               setIsOffline(offlineNow);
             })
-            .catch(() => {});
+            .catch(() => { });
         })
-        .catch(() => {});
+        .catch(() => { });
 
       import("@capacitor/app")
         .then(async ({ App }) => {
@@ -917,12 +929,12 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
             }
           });
           if (cancelled) {
-            appListener.remove().catch(() => {});
+            appListener.remove().catch(() => { });
           } else {
             nativeAppHandle = appListener;
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     } catch {
       /* ignore — web build */
     }
@@ -931,8 +943,8 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
       cancelled = true;
       window.removeEventListener("online", handleReconnect);
       window.removeEventListener("offline", handleOffline);
-      nativeNetHandle?.remove().catch(() => {});
-      nativeAppHandle?.remove().catch(() => {});
+      nativeNetHandle?.remove().catch(() => { });
+      nativeAppHandle?.remove().catch(() => { });
     };
   }, [session?.user?.id, syncOfflineQueue]);
 

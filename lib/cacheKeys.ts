@@ -61,6 +61,18 @@ export function getUserCashbackRecordsKey(userId?: string): string {
   return userId ? `tracker_cc_cashback_records_${userId}` : "tracker_cc_cashback_records_anon";
 }
 
+export function getUserSharedPoolsKey(userId?: string): string {
+  return userId ? `tracker_shared_pools_${userId}` : "tracker_shared_pools_anon";
+}
+
+export function getUserSharedPoolMembersKey(userId?: string): string {
+  return userId ? `tracker_shared_pool_members_${userId}` : "tracker_shared_pool_members_anon";
+}
+
+export function getUserSharedPoolCyclesKey(userId?: string): string {
+  return userId ? `tracker_shared_pool_cycles_${userId}` : "tracker_shared_pool_cycles_anon";
+}
+
 /**
  * Migrates legacy un-scoped cache data to the authenticated user's isolated key.
  * Ensures existing users do not lose their offline cache while preventing another

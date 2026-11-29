@@ -35,6 +35,7 @@ The application interface is anchored by a persistent, touch-friendly bottom doc
    - **Credit Cards (`/hub/credit-cards`)**: Multi-card credit limits, utilization meters, statement cycle tracking, unbilled swipes, atomic 4-preset repayments, cashback rewards, and finance charge / APR simulator.
    - **Asset Vault (`/vault`)**: Physical gear registry, serial numbers, warranties, and maintenance logs.
    - **Claims & Splits (`/hub/claims`)**: Reimbursable company claims and shared split-bills.
+   - **Shared Pools (`/hub/shared-pools`)**: Prepaid shared subscriptions (e.g., Spotify Family) with protected reserve pools, exact cent split reconciliation, and zero double-counting.
    - **Statement Import (`/hub/statement-import`)**: AI-powered parsing of PDF and image bank statements.
 5. **Profile (`/profile`)**: Account management, custom categories, biometric/PIN security, dark/AMOLED themes, AI Assistant setup (Google Gemini API key), and backup/reset tools.
 
@@ -233,6 +234,15 @@ In **Hub → Financial Planning (`/goals`)**, you can schedule forward-looking c
 - **Utility Bills**: Variable recurring bills (e.g. Electricity, Water, Internet).
 - **7-Day Upcoming Alert**: The Home dashboard scans your scheduled subscriptions and utilities and displays an **Upcoming Bills** alert if any bill is due within the next 7 days.
 - **Recording Scheduled Bills**: Scheduled bills are forward commitments, not transactions. When you pay a bill, tap **Mark as Paid** to generate a real expense transaction deducting from your specified account.
+
+### Prepaid Shared Subscription Pools (`/hub/shared-pools`)
+
+When hosting a shared subscription (e.g. *Spotify Family*: RM 27.90/month × 12 = RM 334.80/year split 4 ways):
+1. **Create a Pool**: Select your **Holding Account** (e.g. *GXBank* where collected cash sits), your **Billing Account** (e.g. *UOB EVOL* credit card), cycle cost, total cycles, and member slots.
+2. **Collect Member Shares (Zero Income Inflation)**: Tapping **Mark Paid** on each friend records a `pool_deposit` into your holding account and increases **Friends' Reserve** (treated as an unearned liability, excluded from Income and Net Worth).
+3. **Fund Your Own Share (Zero Double-Counting)**: Tapping **Fund My Share** records an internal transfer into the holding account and earmarks **My Prefund** without logging an upfront expense.
+4. **Spendable vs. Reserved Safeguard**: Account cards on Home and Manage Accounts show `Reserved` and `Free` balances so pool funds aren't spent by accident.
+5. **Log Monthly Billing Cycles**: Tapping **Log Cycle** posts exact cent-reconciled splits on your billing account (`pool_personal_share` counted in personal Expenses/Velocity, plus `pool_drawdown` excluded from personal Expenses/Velocity) while keeping total card debt 100% accurate for statement import and **Settle Card** repayments. Supports mid-year price hikes, backdated entries, and **Undo Last Cycle**.
 
 ---
 

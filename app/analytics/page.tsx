@@ -39,6 +39,7 @@ import CustomSelect from "@/components/CustomSelect";
 import type { ReceiptMonth } from "@/lib/receiptData";
 import { NativeHaptics } from "@/lib/haptics";
 import { countsTowardVelocity, velocityFilterExplainer } from "@/lib/velocity";
+import { isPersonalExpense, isPersonalIncome } from "@/lib/sharedPools";
 import { getCategoryColor } from "@/lib/utils";
 import type { Transaction } from "@/lib/types";
 
@@ -382,10 +383,10 @@ export default function AnalyticsPage() {
 
     currentPeriodTxs.forEach((tx) => {
       const amt = Number(tx.amount) || 0;
-      if (tx.type === "Expense") {
+      if (isPersonalExpense(tx)) {
         totalExpenses += amt;
         expenseCount++;
-      } else if (tx.type === "Income") {
+      } else if (isPersonalIncome(tx)) {
         totalIncome += amt;
         incomeCount++;
       }
@@ -395,8 +396,8 @@ export default function AnalyticsPage() {
     let prevTotalIncome = 0;
     prevPeriodTxs.forEach((tx) => {
       const amt = Number(tx.amount) || 0;
-      if (tx.type === "Expense") prevTotalExpenses += amt;
-      else if (tx.type === "Income") prevTotalIncome += amt;
+      if (isPersonalExpense(tx)) prevTotalExpenses += amt;
+      else if (isPersonalIncome(tx)) prevTotalIncome += amt;
     });
 
     const netSavings = totalIncome - totalExpenses;
@@ -439,7 +440,7 @@ export default function AnalyticsPage() {
     const targetType = breakdownType === "expense" ? "Expense" : "Income";
 
     currentPeriodTxs.forEach((tx) => {
-      if (tx.type !== targetType) return;
+      if (targetType === "Expense" ? !isPersonalExpense(tx) : !isPersonalIncome(tx)) return;
       let cat = tx.category || (targetType === "Income" ? "Income" : "General");
       if (tx.type === "Income") {
         if (tx.credit_card_tx_type === "cashback" || cat.toLowerCase().includes("statement credit")) {
@@ -482,7 +483,7 @@ export default function AnalyticsPage() {
     const map: Record<string, { total: number; count: number; category: string }> = {};
 
     currentPeriodTxs.forEach((tx) => {
-      if (tx.type !== "Expense") return;
+      if (!isPersonalExpense(tx)) return;
       const rawName = (tx.note || tx.category || "General").trim();
       // Clean merchant name
       const name = rawName.charAt(0).toUpperCase() + rawName.slice(1);
@@ -512,7 +513,7 @@ export default function AnalyticsPage() {
     let weekendTotal = 0;
 
     for (const entry of currentPeriodEntries) {
-      if (entry.tx.type !== "Expense") continue;
+      if (!isPersonalExpense(entry.tx)) continue;
       totals[entry.weekdayIdx] += entry.amount;
 
       if (entry.weekdayIdx >= 5) weekendTotal += entry.amount;
@@ -535,7 +536,7 @@ export default function AnalyticsPage() {
   // ─── Largest Single Purchases ────────────────────────────────────────────
   const largestPurchases = useMemo(() => {
     return currentPeriodTxs
-      .filter((tx) => tx.type === "Expense")
+      .filter((tx) => isPersonalExpense(tx))
       .sort((a, b) => Number(b.amount) - Number(a.amount))
       .slice(0, 4);
   }, [currentPeriodTxs]);
@@ -551,7 +552,7 @@ export default function AnalyticsPage() {
     for (let i = currentPeriodEntries.length - 1; i >= 0; i--) {
       const entry = currentPeriodEntries[i];
       const t = entry.tx;
-      if (t.type !== "Expense") continue;
+      if (!isPersonalExpense(t)) continue;
 
       const key =
         timeFilter === "YEAR"
@@ -586,7 +587,7 @@ export default function AnalyticsPage() {
     let excludedCount = 0;
     for (const entry of parsedTransactions) {
       if (entry.month !== nowMonth || entry.year !== nowYear) continue;
-      if (entry.tx.type !== "Expense") continue;
+      if (!isPersonalExpense(entry.tx)) continue;
       if (countsTowardVelocity(entry.tx)) {
         dailySpend[entry.dayOfMonth] = (dailySpend[entry.dayOfMonth] || 0) + entry.amount;
       } else {
@@ -646,7 +647,7 @@ export default function AnalyticsPage() {
     const nowMonth = now.getMonth();
 
     for (const entry of parsedTransactions) {
-      if (entry.tx.type !== "Expense") continue;
+      if (!isPersonalExpense(entry.tx)) continue;
       if (entry.year > nowYear || (entry.year === nowYear && entry.month > nowMonth)) continue;
 
       const key = `${entry.year}-${entry.month}`;
@@ -758,7 +759,7 @@ export default function AnalyticsPage() {
     let totalB = 0;
 
     for (const entry of parsedTransactions) {
-      if (entry.tx.type !== "Expense") continue;
+      if (!isPersonalExpense(entry.tx)) continue;
       if (entry.time >= startAMs && entry.time <= endAMs) {
         catMapA[entry.tx.category] = (catMapA[entry.tx.category] || 0) + entry.amount;
         totalA += entry.amount;
@@ -804,11 +805,10 @@ export default function AnalyticsPage() {
               setActiveTab("overview");
               NativeHaptics.lightTick();
             }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === "overview"
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === "overview"
                 ? "bg-foreground text-background shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
-            }`}
+              }`}
           >
             Overview
           </button>
@@ -818,11 +818,10 @@ export default function AnalyticsPage() {
               setActiveTab("compare");
               NativeHaptics.lightTick();
             }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === "compare"
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === "compare"
                 ? "bg-foreground text-background shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
-            }`}
+              }`}
           >
             Compare
           </button>
@@ -840,11 +839,10 @@ export default function AnalyticsPage() {
                   key={filter}
                   type="button"
                   onClick={() => handleFilterChange(filter)}
-                  className={`flex-1 min-w-[70px] py-2 px-3 rounded-full text-xs font-bold transition-all text-center select-none active:scale-95 ${
-                    isSelected
+                  className={`flex-1 min-w-[70px] py-2 px-3 rounded-full text-xs font-bold transition-all text-center select-none active:scale-95 ${isSelected
                       ? "bg-rose-500 text-white shadow-md font-black scale-[1.02]"
                       : "text-muted-foreground hover:text-foreground bg-transparent"
-                  }`}
+                    }`}
                 >
                   {filter}
                 </button>
@@ -955,13 +953,12 @@ export default function AnalyticsPage() {
                 <span>{kpis.expenseCount} transactions</span>
                 {kpis.expensePctChange !== null && (
                   <span
-                    className={`font-black ${
-                      kpis.expensePctChange > 0
+                    className={`font-black ${kpis.expensePctChange > 0
                         ? "text-rose-500"
                         : kpis.expensePctChange < 0
-                        ? "text-emerald-500"
-                        : "text-muted-foreground"
-                    }`}
+                          ? "text-emerald-500"
+                          : "text-muted-foreground"
+                      }`}
                   >
                     {kpis.expensePctChange > 0 ? "↑" : "↓"}{" "}
                     {Math.abs(kpis.expensePctChange).toFixed(0)}%
@@ -987,9 +984,8 @@ export default function AnalyticsPage() {
                 <span>{kpis.incomeCount} credits</span>
                 {kpis.incomePctChange !== null && (
                   <span
-                    className={`font-black ${
-                      kpis.incomePctChange >= 0 ? "text-emerald-500" : "text-rose-500"
-                    }`}
+                    className={`font-black ${kpis.incomePctChange >= 0 ? "text-emerald-500" : "text-rose-500"
+                      }`}
                   >
                     {kpis.incomePctChange > 0 ? "↑" : "↓"}{" "}
                     {Math.abs(kpis.incomePctChange).toFixed(0)}%
@@ -1009,9 +1005,8 @@ export default function AnalyticsPage() {
                 </div>
               </div>
               <p
-                className={`text-base sm:text-lg font-black tracking-tight leading-none ${
-                  kpis.netSavings >= 0 ? "text-emerald-500" : "text-rose-500"
-                }`}
+                className={`text-base sm:text-lg font-black tracking-tight leading-none ${kpis.netSavings >= 0 ? "text-emerald-500" : "text-rose-500"
+                  }`}
               >
                 {kpis.netSavings < 0 && "-"}
                 {formatCurrency(Math.abs(kpis.netSavings))}
@@ -1123,11 +1118,10 @@ export default function AnalyticsPage() {
                     setBreakdownType("expense");
                     NativeHaptics.lightTick();
                   }}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                    breakdownType === "expense"
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${breakdownType === "expense"
                       ? "bg-rose-500 text-white shadow-sm font-black"
                       : "text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   Expense
                 </button>
@@ -1137,11 +1131,10 @@ export default function AnalyticsPage() {
                     setBreakdownType("income");
                     NativeHaptics.lightTick();
                   }}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                    breakdownType === "income"
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${breakdownType === "income"
                       ? "bg-emerald-500 text-white shadow-sm font-black"
                       : "text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   Income
                 </button>
@@ -1594,11 +1587,10 @@ export default function AnalyticsPage() {
                     setComparePreset(preset.id);
                     NativeHaptics.lightTick();
                   }}
-                  className={`py-2 px-2 rounded-2xl text-xs font-bold transition-all text-center border active:scale-95 ${
-                    comparePreset === preset.id
+                  className={`py-2 px-2 rounded-2xl text-xs font-bold transition-all text-center border active:scale-95 ${comparePreset === preset.id
                       ? "bg-rose-500 text-white border-rose-500 shadow-md font-black"
                       : "bg-muted/40 border-border/50 text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   {preset.label}
                 </button>
@@ -1645,19 +1637,18 @@ export default function AnalyticsPage() {
                 Spend Comparison
               </span>
               <span
-                className={`text-xs font-black px-3 py-1 rounded-full ${
-                  comparisonData.netDiff > 0
+                className={`text-xs font-black px-3 py-1 rounded-full ${comparisonData.netDiff > 0
                     ? "bg-rose-500/10 text-rose-500 border border-rose-500/20"
                     : comparisonData.netDiff < 0
-                    ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-                    : "bg-muted text-muted-foreground"
-                }`}
+                      ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
+                      : "bg-muted text-muted-foreground"
+                  }`}
               >
                 {comparisonData.netDiff > 0
                   ? `+${formatCurrency(comparisonData.netDiff)} (+${comparisonData.pctChange.toFixed(1)}%) 📈`
                   : comparisonData.netDiff < 0
-                  ? `-${formatCurrency(Math.abs(comparisonData.netDiff))} (${comparisonData.pctChange.toFixed(1)}%) 📉`
-                  : "0.0%"}
+                    ? `-${formatCurrency(Math.abs(comparisonData.netDiff))} (${comparisonData.pctChange.toFixed(1)}%) 📉`
+                    : "0.0%"}
               </span>
             </div>
 
@@ -1727,15 +1718,15 @@ export default function AnalyticsPage() {
                             row.delta > 0
                               ? "text-rose-500"
                               : row.delta < 0
-                              ? "text-emerald-500"
-                              : "text-muted-foreground"
+                                ? "text-emerald-500"
+                                : "text-muted-foreground"
                           }
                         >
                           {row.delta > 0
                             ? `+${formatCurrency(row.delta)}`
                             : row.delta < 0
-                            ? `-${formatCurrency(Math.abs(row.delta))}`
-                            : formatCurrency(0)}
+                              ? `-${formatCurrency(Math.abs(row.delta))}`
+                              : formatCurrency(0)}
                         </span>
                       </td>
                     </tr>

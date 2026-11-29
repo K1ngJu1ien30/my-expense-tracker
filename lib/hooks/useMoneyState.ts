@@ -145,7 +145,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
 
   const enqueueTxCloudOp = useCallback((id: string, task: () => Promise<void>) => {
     const prev = txMutationChainsRef.current.get(id) ?? Promise.resolve();
-    const next = prev.catch(() => {}).then(task);
+    const next = prev.catch(() => { }).then(task);
     txMutationChainsRef.current.set(id, next);
     void next.finally(() => {
       if (txMutationChainsRef.current.get(id) === next) {
@@ -267,6 +267,8 @@ export function useMoneyState(deps: MoneyStateDeps) {
             const fallbackPayload: Record<string, unknown> = { ...optimisticTx };
             delete fallbackPayload.credit_card_tx_type;
             delete fallbackPayload.statement_id;
+            delete fallbackPayload.pool_id;
+            delete fallbackPayload.pool_entry_type;
             const retryRes = await supabase
               .from("transactions")
               .upsert(fallbackPayload, { onConflict: "id" })
@@ -277,6 +279,8 @@ export function useMoneyState(deps: MoneyStateDeps) {
                 ...retryRes.data,
                 credit_card_tx_type: txWithId.credit_card_tx_type,
                 statement_id: txWithId.statement_id,
+                pool_id: txWithId.pool_id,
+                pool_entry_type: txWithId.pool_entry_type,
               } as Transaction;
               await removeAcknowledgedOfflineTxs(new Set([clientId]), expectedRevs);
               trackMutationSettled(clientId, myEpoch, { tx: preservedTx });
@@ -412,6 +416,8 @@ export function useMoneyState(deps: MoneyStateDeps) {
               const copy: Record<string, unknown> = { ...p };
               delete copy.credit_card_tx_type;
               delete copy.statement_id;
+              delete copy.pool_id;
+              delete copy.pool_entry_type;
               return copy;
             });
             const retry = await supabase
@@ -422,7 +428,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
               const ackIds = new Set(payloads.map(p => p.id));
               await removeAcknowledgedOfflineTxs(ackIds, revMap);
               const metaById = new Map(
-                payloads.map(p => [p.id, { credit_card_tx_type: p.credit_card_tx_type, statement_id: p.statement_id }])
+                payloads.map(p => [p.id, { credit_card_tx_type: p.credit_card_tx_type, statement_id: p.statement_id, pool_id: p.pool_id, pool_entry_type: p.pool_entry_type }])
               );
               const preserved = (retry.data as Transaction[]).map(r => ({
                 ...r,
@@ -475,6 +481,29 @@ export function useMoneyState(deps: MoneyStateDeps) {
       }
 
       const cleanPatch = { ...patch };
+      // Out-of-band edit guard for Shared Pool ledger entries
+      if (previousTx.pool_id) {
+        const changesCoreLedgerField =
+          (cleanPatch.amount !== undefined && Math.abs(Number(cleanPatch.amount) - Number(previousTx.amount)) > 0.001) ||
+          (cleanPatch.type !== undefined && cleanPatch.type !== previousTx.type) ||
+          (cleanPatch.account !== undefined && cleanPatch.account !== previousTx.account) ||
+          (cleanPatch.account_id !== undefined && cleanPatch.account_id !== previousTx.account_id) ||
+          (cleanPatch.to_account !== undefined && cleanPatch.to_account !== previousTx.to_account) ||
+          (cleanPatch.to_account_id !== undefined && cleanPatch.to_account_id !== previousTx.to_account_id);
+        if (changesCoreLedgerField) {
+          return {
+            success: false,
+            error: "Shared Pool transactions cannot change amount, account, or type here. Manage or undo them in Hub → Shared Pools.",
+          };
+        }
+        if (
+          previousTx.pool_entry_type === "pool_drawdown" &&
+          cleanPatch.exclude_from_velocity !== undefined &&
+          cleanPatch.exclude_from_velocity !== true
+        ) {
+          cleanPatch.exclude_from_velocity = true;
+        }
+      }
       if (cleanPatch.amount !== undefined) {
         const num = Number(cleanPatch.amount);
         if (isNaN(num) || !isFinite(num) || num <= 0) {
@@ -557,6 +586,8 @@ export function useMoneyState(deps: MoneyStateDeps) {
             const fallbackPatch: Record<string, unknown> = { ...cleanPatch };
             delete fallbackPatch.credit_card_tx_type;
             delete fallbackPatch.statement_id;
+            delete fallbackPatch.pool_id;
+            delete fallbackPatch.pool_entry_type;
             const retryRes = await supabase
               .from("transactions")
               .update(fallbackPatch)
@@ -566,8 +597,10 @@ export function useMoneyState(deps: MoneyStateDeps) {
             if (!retryRes.error && retryRes.data) {
               const updated = {
                 ...retryRes.data,
-                credit_card_tx_type: cleanPatch.credit_card_tx_type,
-                statement_id: cleanPatch.statement_id,
+                credit_card_tx_type: cleanPatch.credit_card_tx_type ?? previousTx.credit_card_tx_type,
+                statement_id: cleanPatch.statement_id ?? previousTx.statement_id,
+                pool_id: cleanPatch.pool_id ?? previousTx.pool_id,
+                pool_entry_type: cleanPatch.pool_entry_type ?? previousTx.pool_entry_type,
               } as Transaction;
               trackMutationSettled(id, myEpoch, { tx: updated });
               if (txMutationVersionRef.current.get(id) === myVersion) {
@@ -579,7 +612,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
           }
 
           if (isNetworkFailureError(error)) {
-            await enqueueOfflineTx(optimisticUpdated).catch(() => {});
+            await enqueueOfflineTx(optimisticUpdated).catch(() => { });
             trackMutationSettled(id, myEpoch);
             triggerToast("⏳ Offline — edit saved locally for sync");
             return;
@@ -595,7 +628,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
           triggerToast(`❌ Update failed: ${error?.message || "Changes reverted"}`);
         } catch (err) {
           debugLog("[updateTransaction] Network exception; queuing offline edit:", err);
-          await enqueueOfflineTx(optimisticUpdated).catch(() => {});
+          await enqueueOfflineTx(optimisticUpdated).catch(() => { });
           trackMutationSettled(id, myEpoch);
           triggerToast("⏳ Offline — edit saved locally for sync");
         }
@@ -609,6 +642,11 @@ export function useMoneyState(deps: MoneyStateDeps) {
   const deleteTransaction = useCallback(
     async (id: string) => {
       const item = transactionsRef.current.find(t => t.id === id);
+      if (item?.pool_id) {
+        NativeHaptics.errorShake();
+        triggerToast("🔒 Pool transactions can't be deleted here — manage or undo in Hub → Shared Pools");
+        return;
+      }
       const now = new Date().toISOString();
       const myVersion = nextTxVersion(id);
       const myEpoch = trackMutationStart(id, {
@@ -631,7 +669,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
       //    - If it already existed on the server, queue the soft-delete tombstone for reconnect!
       if (isOfflineRef.current) {
         if (removedFromOfflineQueue === 0 && item) {
-          await enqueueOfflineTx({ ...item, user_id: item.user_id || userId, deleted_at: now }).catch(() => {});
+          await enqueueOfflineTx({ ...item, user_id: item.user_id || userId, deleted_at: now }).catch(() => { });
         }
         return;
       }
@@ -652,7 +690,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
             // If the item had never reached Supabase (was still queued locally),
             // do NOT resurrect it as a ghost row; otherwise queue the tombstone.
             if (removedFromOfflineQueue === 0 && item) {
-              await enqueueOfflineTx({ ...item, user_id: item.user_id || userId, deleted_at: now }).catch(() => {});
+              await enqueueOfflineTx({ ...item, user_id: item.user_id || userId, deleted_at: now }).catch(() => { });
             }
             trackMutationSettled(id, myEpoch, { deletedAt: now });
             triggerToast("⏳ Offline — delete queued for sync");
@@ -670,7 +708,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
         } catch (err) {
           debugLog("[deleteTransaction] Network exception; queuing soft-delete:", err);
           if (removedFromOfflineQueue === 0 && item) {
-            await enqueueOfflineTx({ ...item, user_id: item.user_id || userId, deleted_at: now }).catch(() => {});
+            await enqueueOfflineTx({ ...item, user_id: item.user_id || userId, deleted_at: now }).catch(() => { });
           }
           trackMutationSettled(id, myEpoch, { deletedAt: now });
           triggerToast("⏳ Offline — delete queued for sync");
@@ -697,7 +735,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
       if (userId) void upsertCachedTransactions(userId, [restored]);
 
       if (isOfflineRef.current) {
-        await enqueueOfflineTx(restored).catch(() => {});
+        await enqueueOfflineTx(restored).catch(() => { });
         return { success: true };
       }
 
@@ -747,7 +785,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
             }
 
             if (isNetworkFailureError(error)) {
-              await enqueueOfflineTx(restored).catch(() => {});
+              await enqueueOfflineTx(restored).catch(() => { });
               trackMutationSettled(item.id, myEpoch);
               resolve({ success: true });
               return;
@@ -760,7 +798,7 @@ export function useMoneyState(deps: MoneyStateDeps) {
             }
             resolve({ success: false, error: error?.message || "Restore failed" });
           } catch (err) {
-            await enqueueOfflineTx(restored).catch(() => {});
+            await enqueueOfflineTx(restored).catch(() => { });
             trackMutationSettled(item.id, myEpoch);
             debugLog("[restoreDeletedTransaction] Network exception; queued offline:", err);
             resolve({ success: true });

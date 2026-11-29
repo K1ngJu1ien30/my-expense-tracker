@@ -69,6 +69,132 @@ export type Transaction = {
   exclude_from_velocity?: boolean | null;
   credit_card_tx_type?: CreditCardTxType | null;
   statement_id?: string | null;
+  pool_id?: string | null;
+  pool_entry_type?: PoolEntryType | null;
+};
+
+export type PoolEntryType =
+  | "pool_deposit"
+  | "pool_prefund"
+  | "pool_drawdown"
+  | "pool_personal_share";
+
+export type PoolFundingMode = "full_prefund" | "friends_only";
+
+export type PoolStatus = "collecting" | "active" | "completed";
+
+export type SharedPool = {
+  id: string;
+  userId?: string;
+  name: string;
+  category: string;
+  holdingAccountId: string;
+  billingAccountId: string;
+  fundingMode: PoolFundingMode;
+  totalCycleCost: number;
+  totalMembers: number;
+  userSlots: number;
+  cyclesTotal: number;
+  cyclesCompleted: number;
+  billingDay: number;
+  friendsReserveBalance: number;
+  userPrefundBalance: number;
+  status: PoolStatus;
+  lastBilledAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SharedPoolMember = {
+  id: string;
+  poolId: string;
+  userId?: string;
+  memberName: string;
+  slots: number;
+  expectedAmount: number;
+  paidAmount: number;
+  isSelf: boolean;
+  paidAt?: string | null;
+  transactionId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type SharedPoolCycle = {
+  id: string;
+  poolId: string;
+  userId?: string;
+  cycleNumber: number;
+  billingDate: string; // YYYY-MM-DD
+  cycleCost: number;
+  userShare: number;
+  friendsShare: number;
+  friendsReserveDeducted: number;
+  userPrefundDeducted: number;
+  personalTxId?: string | null;
+  drawdownTxId?: string | null;
+  createdAt?: string;
+};
+
+export type RawSharedPoolRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  category: string;
+  holding_account_id: string;
+  billing_account_id: string;
+  funding_mode: PoolFundingMode;
+  total_cycle_cost: number | string;
+  total_members: number;
+  user_slots: number;
+  cycles_total: number;
+  cycles_completed: number;
+  billing_day: number;
+  friends_reserve_balance: number | string;
+  user_prefund_balance: number | string;
+  status: PoolStatus;
+  last_billed_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type RawSharedPoolMemberRow = {
+  id: string;
+  pool_id: string;
+  user_id: string;
+  member_name: string;
+  slots: number;
+  expected_amount: number | string;
+  paid_amount: number | string;
+  is_self: boolean;
+  paid_at?: string | null;
+  transaction_id?: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type RawSharedPoolCycleRow = {
+  id: string;
+  pool_id: string;
+  user_id: string;
+  cycle_number: number;
+  billing_date: string;
+  cycle_cost: number | string;
+  user_share: number | string;
+  friends_share: number | string;
+  friends_reserve_deducted: number | string;
+  user_prefund_deducted: number | string;
+  personal_tx_id?: string | null;
+  drawdown_tx_id?: string | null;
+  created_at?: string;
+};
+
+export type CreditCardPaymentPrefill = {
+  cardId: string;
+  sourceAccountId?: string;
+  amount?: number;
+  paymentType?: CreditCardPaymentType;
+  note?: string;
 };
 
 export type CreditCardTxType =
@@ -336,6 +462,10 @@ export type AccountBalanceBreakdown = {
   totalTransfersOut: number;
   currentBalance: number;
   transactionCount: number;
+  reservedBalance?: number;
+  friendsReserveBalance?: number;
+  userPrefundBalance?: number;
+  spendableBalance?: number;
 };
 
 export type CurrencyTotals = {
@@ -348,6 +478,10 @@ export type CurrencyTotals = {
   netFinancialPosition: number;
   netTotal: number;
   accountCount: number;
+  totalPoolReserved?: number;
+  totalFriendsReserveLiability?: number;
+  totalUserPrefund?: number;
+  spendableCash?: number;
 };
 
 export type FinancialPosition = {
@@ -367,6 +501,10 @@ export type FinancialPosition = {
   hasUnknownCurrencyRates?: boolean;
   unconvertedCurrencies?: string[];
   archivedBreakdownList?: AccountBalanceBreakdown[];
+  totalPoolReserved?: number;
+  totalFriendsReserveLiability?: number;
+  totalUserPrefund?: number;
+  spendableCash?: number;
 };
 
 export type AccountReconciliation = {

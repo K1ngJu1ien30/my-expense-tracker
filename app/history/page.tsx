@@ -266,13 +266,12 @@ const SwipeableTransactionRow = memo(function SwipeableTransactionRow({
         className="relative bg-card p-3 sm:p-4 rounded-2xl sm:rounded-3xl shadow-soft border border-border/40 group hover:border-primary/20 transition-colors touch-pan-y w-full max-w-full will-change-transform"
       >
         <div
-          className={`absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl sm:rounded-l-3xl ${
-            tx.type === "Income"
+          className={`absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl sm:rounded-l-3xl ${tx.type === "Income"
               ? "bg-emerald-500"
               : tx.type === "Expense"
                 ? "bg-rose-500"
                 : "bg-blue-500"
-          }`}
+            }`}
           aria-hidden="true"
         />
 
@@ -303,6 +302,28 @@ const SwipeableTransactionRow = memo(function SwipeableTransactionRow({
                       : tx.credit_card_tx_type}
                 </span>
               )}
+              {tx.pool_entry_type && (
+                <span
+                  className={cn(
+                    "text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md inline-flex items-center",
+                    tx.pool_entry_type === "pool_deposit"
+                      ? "bg-teal-500/15 text-teal-600 dark:text-teal-400"
+                      : tx.pool_entry_type === "pool_prefund"
+                        ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                        : tx.pool_entry_type === "pool_drawdown"
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          : "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"
+                  )}
+                >
+                  {tx.pool_entry_type === "pool_deposit"
+                    ? "Pool Deposit"
+                    : tx.pool_entry_type === "pool_prefund"
+                      ? "Pool Prefund"
+                      : tx.pool_entry_type === "pool_drawdown"
+                        ? "Pool Drawdown"
+                        : "Pool Share"}
+                </span>
+              )}
             </div>
             <h3 className="font-bold text-base text-foreground truncate leading-tight">
               {tx.credit_card_tx_type === "repayment"
@@ -314,13 +335,12 @@ const SwipeableTransactionRow = memo(function SwipeableTransactionRow({
             </p>
           </div>
           <h3
-            className={`font-black text-lg tracking-tight shrink-0 ${
-              tx.type === "Income"
+            className={`font-black text-lg tracking-tight shrink-0 ${tx.type === "Income"
                 ? "text-emerald-500"
                 : tx.type === "Expense"
                   ? "text-rose-500"
                   : "text-blue-500"
-            }`}
+              }`}
           >
             {tx.type === "Expense" && "-"}
             {tx.type === "Income" && "+"}
@@ -474,12 +494,17 @@ export default function HistoryPage() {
   const handleDelete = useCallback(
     (id: string) => {
       setOpenRowId(null);
+      const targetTx = transactions.find(t => t.id === id);
+      if (targetTx?.pool_id) {
+        deleteTransaction(id);
+        return;
+      }
       confirmAction("Delete Transaction", "Permanently wipe this transaction record?", () => {
         deleteTransaction(id);
         if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(20);
       });
     },
-    [confirmAction, deleteTransaction]
+    [transactions, confirmAction, deleteTransaction]
   );
 
   // Resolve AppLayout's `<main>` synchronously on first client render so
@@ -575,9 +600,8 @@ export default function HistoryPage() {
                 key={f.key}
                 onClick={() => setFilter(f.key)}
                 style={active ? { backgroundColor: accentColor, color: "#fff" } : {}}
-                className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs font-bold transition-colors ${
-                  active ? "shadow-sm" : "bg-muted/50 text-muted-foreground hover:bg-muted"
-                }`}
+                className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs font-bold transition-colors ${active ? "shadow-sm" : "bg-muted/50 text-muted-foreground hover:bg-muted"
+                  }`}
               >
                 {f.label}
               </button>
@@ -595,9 +619,8 @@ export default function HistoryPage() {
                   ? { backgroundColor: `${accentColor}1A`, color: accentColor, borderColor: `${accentColor}33` }
                   : {}
               }
-              className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg text-[10px] font-bold tracking-wide transition-colors border shrink-0 ${
-                categoryFilter === "all" ? "border" : "border-border/50 text-muted-foreground hover:bg-muted/50"
-              }`}
+              className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg text-[10px] font-bold tracking-wide transition-colors border shrink-0 ${categoryFilter === "all" ? "border" : "border-border/50 text-muted-foreground hover:bg-muted/50"
+                }`}
             >
               All Categories
             </button>
@@ -612,9 +635,8 @@ export default function HistoryPage() {
                       ? { backgroundColor: `${accentColor}1A`, color: accentColor, borderColor: `${accentColor}33` }
                       : {}
                   }
-                  className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg text-[10px] font-bold tracking-wide transition-colors border shrink-0 ${
-                    active ? "border" : "border-border/50 text-muted-foreground hover:bg-muted/50"
-                  }`}
+                  className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg text-[10px] font-bold tracking-wide transition-colors border shrink-0 ${active ? "border" : "border-border/50 text-muted-foreground hover:bg-muted/50"
+                    }`}
                 >
                   {cat}
                 </button>

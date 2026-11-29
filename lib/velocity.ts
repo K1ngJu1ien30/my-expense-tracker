@@ -55,6 +55,12 @@ export const AUTO_EXCLUDE_CATEGORIES: ReadonlySet<string> = new Set([
 export function countsTowardVelocity(tx: Transaction): boolean {
   if (tx.type !== "Expense") return false;
   if (tx.deleted_at) return false;
+  // Shared pool friends' drawdowns are never personal spending velocity
+  if (tx.pool_entry_type === "pool_drawdown") return false;
+  // User's recognized monthly pool share counts toward velocity unless explicitly excluded
+  if (tx.pool_entry_type === "pool_personal_share") {
+    return tx.exclude_from_velocity !== true;
+  }
 
   // Explicit per-transaction override wins over the category rule.
   if (tx.exclude_from_velocity === true) return false;

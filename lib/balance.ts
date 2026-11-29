@@ -9,8 +9,10 @@ import type {
   AccountReconciliation,
   CurrencyTotals,
   FinancialPosition,
+  SharedPool,
   Transaction,
 } from "./types";
+import { computeAccountPoolReserves } from "./sharedPools";
 
 /**
  * Standard baseline exchange rates against MYR (RM) representing units of MYR per 1 foreign currency.
@@ -367,12 +369,14 @@ export function calculateFinancialPosition(
     baseCurrency?: string;
     customRates?: Record<string, number>;
     liveRates?: Record<string, number>;
+    sharedPools?: SharedPool[];
   }
 ): FinancialPosition {
   const includeSavings = options?.includeSavings ?? false;
   const baseCurrency = (options?.baseCurrency || "RM").trim().toUpperCase();
 
   const { breakdowns, balancesByName } = calculateAccountBalances(accounts, transactions);
+  const poolReservesMap = computeAccountPoolReserves(options?.sharedPools || []);
 
   // Group by currency
   const byCurrency: Record<string, CurrencyTotals> = {};
@@ -384,6 +388,10 @@ export function calculateFinancialPosition(
   let totalInvestmentsBase = 0;
   let totalLiabilitiesBase = 0;
   let totalCreditAssetsBase = 0;
+  let totalPoolReservedBase = 0;
+  let totalFriendsReserveLiabilityBase = 0;
+  let totalUserPrefundBase = 0;
+  let totalReservedOnAvailableBase = 0;
   let isEstimatedConversion = false;
 
   const activeBreakdowns: AccountBalanceBreakdown[] = [];
@@ -395,7 +403,20 @@ export function calculateFinancialPosition(
       archivedBreakdowns.push(item);
       continue;
     }
-    activeBreakdowns.push(item);
+
+    const reserveSummary = poolReservesMap.get(item.accountId);
+    const friendsReserve = reserveSummary ? reserveSummary.friendsReserveCents / 100 : 0;
+    const userPrefund = reserveSummary ? reserveSummary.userPrefundCents / 100 : 0;
+    const totalReserved = reserveSummary ? reserveSummary.totalReservedCents / 100 : 0;
+
+    const enrichedItem: AccountBalanceBreakdown = {
+      ...item,
+      friendsReserveBalance: friendsReserve,
+      userPrefundBalance: userPrefund,
+      reservedBalance: totalReserved,
+      spendableBalance: Math.round((item.currentBalance - totalReserved) * 100) / 100,
+    };
+    activeBreakdowns.push(enrichedItem);
 
     const rawCur = (item.currency || baseCurrency).trim().toUpperCase();
     const cur =
@@ -415,6 +436,10 @@ export function calculateFinancialPosition(
         netFinancialPosition: 0,
         netTotal: 0,
         accountCount: 0,
+        totalPoolReserved: 0,
+        totalFriendsReserveLiability: 0,
+        totalUserPrefund: 0,
+        spendableCash: 0,
       };
     }
 
@@ -443,6 +468,17 @@ export function calculateFinancialPosition(
       return res.amount;
     };
 
+    if (totalReserved > 0) {
+      curTotals.totalPoolReserved = (curTotals.totalPoolReserved || 0) + totalReserved;
+      curTotals.totalFriendsReserveLiability =
+        (curTotals.totalFriendsReserveLiability || 0) + friendsReserve;
+      curTotals.totalUserPrefund = (curTotals.totalUserPrefund || 0) + userPrefund;
+
+      totalPoolReservedBase += toBase(totalReserved);
+      totalFriendsReserveLiabilityBase += toBase(friendsReserve);
+      totalUserPrefundBase += toBase(userPrefund);
+    }
+
     if (kind === "credit_card") {
       // Credit cards are liabilities when negative balance (-200 means debt of 200).
       // If balance is positive (+50 e.g. overpayment/refund/cashback), liability is 0, credit asset is 50.
@@ -468,8 +504,10 @@ export function calculateFinancialPosition(
 
       if (includeSavings) {
         curTotals.availableCash += bal;
+        curTotals.spendableCash = (curTotals.spendableCash || 0) + (bal - totalReserved);
         curTotals.netTotal += bal;
         totalAvailableCashBase += toBase(bal);
+        totalReservedOnAvailableBase += toBase(totalReserved);
       }
     } else if (kind === "investment") {
       curTotals.investments += bal;
@@ -479,31 +517,43 @@ export function calculateFinancialPosition(
     } else {
       // Liquid operational cash: bank, cash, ewallet
       curTotals.availableCash += bal;
+      curTotals.spendableCash = (curTotals.spendableCash || 0) + (bal - totalReserved);
       curTotals.netFinancialPosition += bal;
       curTotals.netTotal += bal;
       totalAvailableCashBase += toBase(bal);
+      totalReservedOnAvailableBase += toBase(totalReserved);
+    }
+
+    // Friends' pool reserve held in this account is an unearned liability (not user's net worth)
+    if (friendsReserve > 0) {
+      curTotals.netFinancialPosition -= friendsReserve;
+      if (kind !== "savings" || includeSavings) {
+        curTotals.netTotal -= friendsReserve;
+      }
     }
   }
 
-  // All-assets net financial position in base currency: (Liquid Cash + Savings + Investments + Credit Assets) - Liabilities
-  // Represents full accounting net worth
+  // All-assets net financial position in base currency:
+  // (Liquid Cash + Savings + Investments + Credit Assets) - Liabilities - Friends' Pool Liability
   const liquidCashBase = includeSavings ? (totalAvailableCashBase - totalSavingsBase) : totalAvailableCashBase;
   const netFinancialPositionBase =
     liquidCashBase +
     totalSavingsBase +
     totalInvestmentsBase +
     totalCreditAssetsBase -
-    totalLiabilitiesBase;
+    totalLiabilitiesBase -
+    totalFriendsReserveLiabilityBase;
 
   // Display Net Total: strictly respects includeSavings preference
-  // When includeSavings is OFF: Liquid Cash + Investments + Credit Assets - Liabilities (Excludes Savings)
-  // When includeSavings is ON: Liquid Cash + Savings + Investments + Credit Assets - Liabilities (Includes Savings once)
   const netTotalBase =
     liquidCashBase +
     (includeSavings ? totalSavingsBase : 0) +
     totalInvestmentsBase +
     totalCreditAssetsBase -
-    totalLiabilitiesBase;
+    totalLiabilitiesBase -
+    totalFriendsReserveLiabilityBase;
+
+  const spendableCashBase = totalAvailableCashBase - totalReservedOnAvailableBase;
 
   // Round every native per-currency bucket to 2 decimal places (integer cents)
   for (const curKey of Object.keys(byCurrency)) {
@@ -515,6 +565,10 @@ export function calculateFinancialPosition(
     b.creditAssets = Math.round((b.creditAssets || 0) * 100) / 100;
     b.netFinancialPosition = Math.round(b.netFinancialPosition * 100) / 100;
     b.netTotal = Math.round(b.netTotal * 100) / 100;
+    b.totalPoolReserved = Math.round((b.totalPoolReserved || 0) * 100) / 100;
+    b.totalFriendsReserveLiability = Math.round((b.totalFriendsReserveLiability || 0) * 100) / 100;
+    b.totalUserPrefund = Math.round((b.totalUserPrefund || 0) * 100) / 100;
+    b.spendableCash = Math.round((b.spendableCash || 0) * 100) / 100;
   }
 
   return {
@@ -528,6 +582,10 @@ export function calculateFinancialPosition(
     totalCreditAssets: Math.round(totalCreditAssetsBase * 100) / 100,
     netFinancialPosition: Math.round(netFinancialPositionBase * 100) / 100,
     netTotal: Math.round(netTotalBase * 100) / 100,
+    totalPoolReserved: Math.round(totalPoolReservedBase * 100) / 100,
+    totalFriendsReserveLiability: Math.round(totalFriendsReserveLiabilityBase * 100) / 100,
+    totalUserPrefund: Math.round(totalUserPrefundBase * 100) / 100,
+    spendableCash: Math.round(spendableCashBase * 100) / 100,
     isMultiCurrency: activeCurrencies.size > 1,
     byCurrency,
     currencies: Array.from(activeCurrencies),
@@ -539,21 +597,23 @@ export function calculateFinancialPosition(
 
 /**
  * Convenience helper for the Salary Planner and Quick Balance views:
- * Returns the liquid available cash balance (in base currency or target currency).
+ * Returns the liquid spendable cash balance (available cash minus active pool reserves).
  */
 export function calculateAvailableCash(
   accounts: Account[],
   transactions: Transaction[],
   includeSavings: boolean = false,
   targetCurrency?: string,
-  liveRates?: Record<string, number>
+  liveRates?: Record<string, number>,
+  sharedPools?: SharedPool[]
 ): number {
   const position = calculateFinancialPosition(accounts, transactions, {
     includeSavings,
     baseCurrency: targetCurrency || "RM",
     liveRates,
+    sharedPools,
   });
-  return position.availableCash;
+  return position.spendableCash ?? position.availableCash;
 }
 
 /**

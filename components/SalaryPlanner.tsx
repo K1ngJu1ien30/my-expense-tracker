@@ -20,7 +20,7 @@ export default function SalaryPlanner() {
     subscriptions, addSubscription, updateSubscription, deleteSubscription,
     fixedBills, addFixedBill, updateFixedBill, deleteFixedBill,
     utilities, addUtility, updateUtility, deleteUtility,
-    confirmAction, accentColor, transactions, accounts, accountObjects, includeSavings, currency, formatCurrency, triggerToast, exchangeRates
+    confirmAction, accentColor, transactions, accounts, accountObjects, sharedPools, includeSavings, currency, formatCurrency, triggerToast, exchangeRates
   } = useAppData();
 
   // Current Month for Paid/Pending tracking (YYYY-MM)
@@ -53,8 +53,8 @@ export default function SalaryPlanner() {
   const [editKind, setEditKind] = useState<"subscriptions" | "fixedBills" | "utilities">("subscriptions");
 
   const totalBalance = useMemo(() => {
-    return calculateAvailableCash(accountObjects, transactions, includeSavings, currency, exchangeRates);
-  }, [accountObjects, transactions, includeSavings, currency, exchangeRates]);
+    return calculateAvailableCash(accountObjects, transactions, includeSavings, currency, exchangeRates, sharedPools);
+  }, [accountObjects, transactions, includeSavings, currency, exchangeRates, sharedPools]);
 
   // Section Totals (All vs Pending)
   const subTotal = useMemo(() => (subscriptions || []).reduce((sum, s) => sum + Number(s.cost), 0), [subscriptions]);
@@ -150,8 +150,8 @@ export default function SalaryPlanner() {
     const matchedAcc = item.source_account_id
       ? accountObjects.find((a) => a.id === item.source_account_id)
       : accountObjects.find(
-          (a) => a.name.trim().toLowerCase() === (item.sourceAccount || "").trim().toLowerCase()
-        );
+        (a) => a.name.trim().toLowerCase() === (item.sourceAccount || "").trim().toLowerCase()
+      );
     const resolvedAccountName = matchedAcc?.name || item.sourceAccount || accounts[0] || "Cash";
 
     setEditingItem({ ...item, kind });
@@ -304,9 +304,8 @@ export default function SalaryPlanner() {
               <button
                 type="button"
                 onClick={() => handleAddItem(categoryKey)}
-                className={`px-4 py-1.5 rounded-xl text-xs font-bold text-white shadow-sm ${
-                  categoryKey === "subscriptions" ? "bg-red-500" : categoryKey === "fixedBills" ? "bg-purple-500" : "bg-yellow-500"
-                }`}
+                className={`px-4 py-1.5 rounded-xl text-xs font-bold text-white shadow-sm ${categoryKey === "subscriptions" ? "bg-red-500" : categoryKey === "fixedBills" ? "bg-purple-500" : "bg-yellow-500"
+                  }`}
               >
                 Save
               </button>
@@ -322,9 +321,8 @@ export default function SalaryPlanner() {
               return (
                 <div
                   key={item.id}
-                  className={`flex items-center justify-between p-3 rounded-2xl bg-card border transition-all ${
-                    isPaid ? "opacity-60 border-emerald-500/30 bg-emerald-500/5" : "border-border/30"
-                  }`}
+                  className={`flex items-center justify-between p-3 rounded-2xl bg-card border transition-all ${isPaid ? "opacity-60 border-emerald-500/30 bg-emerald-500/5" : "border-border/30"
+                    }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     {/* Checkmark Paid/Pending Toggle */}
@@ -332,11 +330,10 @@ export default function SalaryPlanner() {
                       type="button"
                       onClick={() => togglePaidStatus(item, categoryKey)}
                       aria-label={isPaid ? "Mark as Pending" : "Mark as Paid"}
-                      className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors shrink-0 ${
-                        isPaid
+                      className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors shrink-0 ${isPaid
                           ? "bg-emerald-500 text-white shadow-sm"
                           : "border border-border/60 hover:border-emerald-500 text-transparent hover:text-emerald-500/50"
-                      }`}
+                        }`}
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -601,14 +598,12 @@ export default function SalaryPlanner() {
                   <button
                     type="button"
                     onClick={() => setEditAutoDeduct(!editAutoDeduct)}
-                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center ${
-                      editAutoDeduct ? "bg-emerald-500" : "bg-muted border border-border"
-                    }`}
+                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center ${editAutoDeduct ? "bg-emerald-500" : "bg-muted border border-border"
+                      }`}
                   >
                     <div
-                      className={`w-4 h-4 bg-white rounded-full shadow-sm absolute transition-transform ${
-                        editAutoDeduct ? "translate-x-[22px]" : "translate-x-[2px]"
-                      }`}
+                      className={`w-4 h-4 bg-white rounded-full shadow-sm absolute transition-transform ${editAutoDeduct ? "translate-x-[22px]" : "translate-x-[2px]"
+                        }`}
                     />
                   </button>
                 </div>

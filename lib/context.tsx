@@ -24,6 +24,11 @@ import type {
   CardRewardsConfig,
   CashbackDestination,
   CashbackRecord,
+  CreditCardPaymentPrefill,
+  PoolFundingMode,
+  SharedPool,
+  SharedPoolMember,
+  SharedPoolCycle,
 } from "./types";
 import { useEasterEggsUI } from "./hooks/useEasterEggsUI";
 import { useUIState } from "./hooks/useUIState";
@@ -35,6 +40,7 @@ import { usePlanningState } from "./hooks/usePlanningState";
 import { useModulesData } from "./hooks/useModulesData";
 import { useCreditCardPayments } from "./hooks/useCreditCardPayments";
 import { useCashbackRewards } from "./hooks/useCashbackRewards";
+import { useSharedPools } from "./hooks/useSharedPools";
 import { createLocalTxTracker } from "./txCache";
 
 // Re-export for backward compatibility — existing pages import from "@/lib/context".
@@ -186,7 +192,8 @@ type AppContextType = {
   showCreditCardPaymentModal: boolean;
   setShowCreditCardPaymentModal: (val: boolean) => void;
   activePaymentCardId: string | null;
-  openCreditCardPayment: (cardId?: string) => void;
+  paymentPrefill: CreditCardPaymentPrefill | null;
+  openCreditCardPayment: (cardIdOrPrefill?: string | CreditCardPaymentPrefill) => void;
   closeCreditCardPayment: () => void;
   statements: CreditCardStatement[];
   creditCardPayments: CreditCardPayment[];
@@ -222,6 +229,53 @@ type AppContextType = {
     note?: string;
     operationId?: string;
   }) => Promise<{ success: boolean; error?: string; record?: CashbackRecord }>;
+  sharedPools: SharedPool[];
+  sharedPoolMembers: SharedPoolMember[];
+  sharedPoolCycles: SharedPoolCycle[];
+  createSharedPool: (params: {
+    name: string;
+    category: string;
+    holdingAccountId: string;
+    billingAccountId: string;
+    fundingMode: PoolFundingMode;
+    totalCycleCost: number;
+    totalMembers: number;
+    userSlots: number;
+    cyclesTotal: number;
+    billingDay: number;
+    friends: Array<{ name: string; slots: number }>;
+  }) => Promise<{ success: boolean; pool?: SharedPool; error?: string }>;
+  recordPoolMemberPayment: (params: {
+    poolId: string;
+    memberId: string;
+    amount: number;
+    paymentDate?: string;
+    note?: string;
+    operationId?: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  recordPoolSelfPrefund: (params: {
+    poolId: string;
+    sourceAccountId: string;
+    amount: number;
+    paymentDate?: string;
+    note?: string;
+    operationId?: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  logSharedPoolCycle: (params: {
+    poolId: string;
+    billingDate?: string;
+    overrideCost?: number | null;
+    note?: string;
+    operationId?: string;
+  }) => Promise<{ success: boolean; cycle?: SharedPoolCycle; error?: string }>;
+  undoLastSharedPoolCycle: (poolId: string) => Promise<{ success: boolean; error?: string }>;
+  updateSharedPoolCost: (params: {
+    poolId: string;
+    newCycleCost: number;
+    adjustMemberExpectations?: boolean;
+  }) => Promise<{ success: boolean; error?: string }>;
+  deleteSharedPool: (poolId: string) => Promise<{ success: boolean; error?: string }>;
+  refreshSharedPoolsData: () => Promise<void>;
 };
 
 /**
@@ -236,6 +290,7 @@ type VolatileUIKeys =
   | "showTransactionModal"
   | "showCreditCardPaymentModal"
   | "activePaymentCardId"
+  | "paymentPrefill"
   | "isOffline"
   | "isSyncing"
   | "whaleAlert"
@@ -405,9 +460,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (deletedItemCacheRef.current) triggerSharkUndoRef.current();
           }
         });
-        cleanup = () => { listener.then((l: { remove?: () => void }) => l.remove?.()).catch(() => {}); };
-      }).catch(() => {});
-    } catch {}
+        cleanup = () => { listener.then((l: { remove?: () => void }) => l.remove?.()).catch(() => { }); };
+      }).catch(() => { });
+    } catch { }
     return () => { if (cleanup) cleanup(); };
     // Mount-once: the listener reads `triggerSharkUndoRef.current` on every
     // shake, so we never need to re-subscribe. `deletedItemCacheRef` is a
@@ -444,8 +499,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // clobbers local adds, edits, deletes, restores, repayments, or cashback.
   const localTxTracker = useMemo(() => createLocalTxTracker(), []);
 
-  // Forward-declared ref to flush offline statements on reconnect
+  // Forward-declared refs to flush offline statements & refresh pools on reconnect
   const refreshPaymentsDataRef = React.useRef<(() => Promise<void>) | null>(null);
+  const refreshSharedPoolsDataRef = React.useRef<(() => Promise<void>) | null>(null);
 
   // ─── Planning state (goals + plannerItems + their CRUD) ─────────────────
   const {
@@ -531,6 +587,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localTxTracker,
     onOnlineReconnect: () => {
       void refreshPaymentsDataRef.current?.();
+      void refreshSharedPoolsDataRef.current?.();
     },
   });
   void _syncOfflineQueue;
@@ -566,15 +623,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [showCreditCardPaymentModal, setShowCreditCardPaymentModal] = useState(false);
   const [activePaymentCardId, setActivePaymentCardId] = useState<string | null>(null);
+  const [paymentPrefill, setPaymentPrefill] = useState<CreditCardPaymentPrefill | null>(null);
 
-  const openCreditCardPayment = useCallback((cardId?: string) => {
-    if (cardId) setActivePaymentCardId(cardId);
+  const openCreditCardPayment = useCallback((cardIdOrPrefill?: string | CreditCardPaymentPrefill) => {
+    if (typeof cardIdOrPrefill === "string") {
+      setActivePaymentCardId(cardIdOrPrefill);
+      setPaymentPrefill(null);
+    } else if (cardIdOrPrefill && typeof cardIdOrPrefill === "object") {
+      setActivePaymentCardId(cardIdOrPrefill.cardId);
+      setPaymentPrefill(cardIdOrPrefill);
+    } else {
+      setPaymentPrefill(null);
+    }
     setShowCreditCardPaymentModal(true);
   }, []);
 
   const closeCreditCardPayment = useCallback(() => {
     setShowCreditCardPaymentModal(false);
     setActivePaymentCardId(null);
+    setPaymentPrefill(null);
   }, []);
 
   // ─── Credit Card Cashback & Rewards (Phase 3B) ──────────────────────────
@@ -592,6 +659,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTransactions,
     triggerToast,
   });
+
+  // ─── Prepaid Shared Subscription Pools ──────────────────────────────────
+  const {
+    sharedPools,
+    sharedPoolMembers,
+    sharedPoolCycles,
+    createSharedPool,
+    recordPoolMemberPayment,
+    recordPoolSelfPrefund,
+    logSharedPoolCycle,
+    undoLastSharedPoolCycle,
+    updateSharedPoolCost,
+    deleteSharedPool,
+    refreshSharedPoolsData,
+  } = useSharedPools({
+    session,
+    isOfflineRef,
+    localTxTracker,
+    accountObjects,
+    setTransactions,
+    triggerToast,
+  });
+
+  useEffect(() => {
+    refreshSharedPoolsDataRef.current = refreshSharedPoolsData;
+  }, [refreshSharedPoolsData]);
 
   // Currency formatter — integer math to avoid floating-point errors.
   const formatCurrency = useCallback(
@@ -649,7 +742,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               rates: data.rates,
               fetchedAt: Date.now(),
             });
-          } catch {}
+          } catch { }
         }
       } catch {
         /* keep cached rates silently */
@@ -737,7 +830,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             msg.includes("failed to fetch") ||
             msg.includes("network");
           if (isAuthRevoked && !isNetwork) {
-            await supabase.auth.signOut().catch(() => {});
+            await supabase.auth.signOut().catch(() => { });
             setSession(null);
           } else {
             console.warn("[initSession] Non-fatal session check error (preserving local session):", error);
@@ -751,7 +844,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!isOfflineRef.current) {
           const msg = err instanceof Error ? err.message.toLowerCase() : "";
           if (msg.includes("invalid refresh token") || msg.includes("refresh token not found")) {
-            await supabase.auth.signOut().catch(() => {});
+            await supabase.auth.signOut().catch(() => { });
             setSession(null);
           }
         }
@@ -925,6 +1018,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCreditCardStatement, recordCreditCardPayment,
       rewardsConfigs, cashbackRecords,
       saveRewardsConfig, recordConfirmedCashback,
+      sharedPools, sharedPoolMembers, sharedPoolCycles,
+      createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
+      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost,
+      deleteSharedPool, refreshSharedPoolsData,
       isGodMode, derryActive, triggerDerry,
     }),
     [
@@ -963,6 +1060,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCreditCardStatement, recordCreditCardPayment,
       rewardsConfigs, cashbackRecords,
       saveRewardsConfig, recordConfirmedCashback,
+      sharedPools, sharedPoolMembers, sharedPoolCycles,
+      createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
+      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost,
+      deleteSharedPool, refreshSharedPoolsData,
       isGodMode, derryActive, triggerDerry,
     ]
   );
@@ -977,6 +1078,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showTransactionModal,
       showCreditCardPaymentModal,
       activePaymentCardId,
+      paymentPrefill,
       isOffline,
       isSyncing,
       whaleAlert,
@@ -993,6 +1095,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showTransactionModal,
       showCreditCardPaymentModal,
       activePaymentCardId,
+      paymentPrefill,
       isOffline,
       isSyncing,
       whaleAlert,
@@ -1016,143 +1119,143 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       <AppContext.Provider value={contextValue}>
         {children}
 
-      {/* Whale Alert Overlay */}
-      <AnimatePresence>
-        {whaleAlert && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            aria-hidden="true"
-            className="fixed inset-0 z-[500] flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-none"
-          >
+        {/* Whale Alert Overlay */}
+        <AnimatePresence>
+          {whaleAlert && (
             <motion.div
-              initial={{ scale: 0.3, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 1.5, opacity: 0 }}
-              transition={{ type: "spring", damping: 12 }}
-              className="text-center"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              aria-hidden="true"
+              className="fixed inset-0 z-[500] flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-none"
             >
-              <span className="text-[120px] block">🐋</span>
-              <p className="text-white font-black text-xl mt-2 tracking-wide">WHALE ALERT</p>
+              <motion.div
+                initial={{ scale: 0.3, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 1.5, opacity: 0 }}
+                transition={{ type: "spring", damping: 12 }}
+                className="text-center"
+              >
+                <span className="text-[120px] block">🐋</span>
+                <p className="text-white font-black text-xl mt-2 tracking-wide">WHALE ALERT</p>
+              </motion.div>
             </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
 
-      {/* 🐧 Penguin Alert — late-night snack detector. Softer than whale
+        {/* 🐧 Penguin Alert — late-night snack detector. Softer than whale
           because it's a gentle callout, not a flex. */}
-      <AnimatePresence>
-        {penguinAlert && (
-          <motion.div
-            initial={{ opacity: 0, y: -30 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -30 }}
-            transition={{ type: "spring", damping: 20 }}
-            aria-hidden="true"
-            className="fixed top-20 left-0 right-0 z-[500] flex justify-center pointer-events-none"
-          >
-            <div className="bg-card/95 backdrop-blur-xl border border-border/50 rounded-2xl px-5 py-3 shadow-heavy flex items-center gap-3">
-              <span className="text-3xl">🐧</span>
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-wider text-sky-500">
-                  Late-Night Snack
-                </p>
-                <p className="text-xs font-bold text-foreground">Detected. Sweet dreams.</p>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 🐉 Dragon Alert — fires when a savings goal is completed. Full
-          center-screen hero because reaching a goal is a big deal. */}
-      <AnimatePresence>
-        {dragonAlert && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            aria-hidden="true"
-            className="fixed inset-0 z-[500] flex items-center justify-center pointer-events-none"
-            style={{ background: "radial-gradient(ellipse at center, rgba(251,191,36,0.25) 0%, rgba(0,0,0,0.7) 70%)" }}
-          >
+        <AnimatePresence>
+          {penguinAlert && (
             <motion.div
-              initial={{ scale: 0.3, rotate: -12, opacity: 0 }}
-              animate={{ scale: 1, rotate: 0, opacity: 1 }}
-              exit={{ scale: 1.5, rotate: 8, opacity: 0 }}
-              transition={{ type: "spring", damping: 14 }}
-              className="text-center"
+              initial={{ opacity: 0, y: -30 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -30 }}
+              transition={{ type: "spring", damping: 20 }}
+              aria-hidden="true"
+              className="fixed top-20 left-0 right-0 z-[500] flex justify-center pointer-events-none"
             >
-              <span className="text-[140px] block drop-shadow-[0_0_30px_rgba(251,191,36,0.8)]">🐉</span>
-              <p className="text-amber-400 font-black text-2xl mt-2 tracking-[0.2em] drop-shadow-[0_0_12px_rgba(251,191,36,0.6)]">
-                GOAL CONQUERED
-              </p>
+              <div className="bg-card/95 backdrop-blur-xl border border-border/50 rounded-2xl px-5 py-3 shadow-heavy flex items-center gap-3">
+                <span className="text-3xl">🐧</span>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-sky-500">
+                    Late-Night Snack
+                  </p>
+                  <p className="text-xs font-bold text-foreground">Detected. Sweet dreams.</p>
+                </div>
+              </div>
             </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
 
-      {/* 🔥 Phoenix Alert — decorative flourish when an item is restored via
+        {/* 🐉 Dragon Alert — fires when a savings goal is completed. Full
+          center-screen hero because reaching a goal is a big deal. */}
+        <AnimatePresence>
+          {dragonAlert && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              aria-hidden="true"
+              className="fixed inset-0 z-[500] flex items-center justify-center pointer-events-none"
+              style={{ background: "radial-gradient(ellipse at center, rgba(251,191,36,0.25) 0%, rgba(0,0,0,0.7) 70%)" }}
+            >
+              <motion.div
+                initial={{ scale: 0.3, rotate: -12, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                exit={{ scale: 1.5, rotate: 8, opacity: 0 }}
+                transition={{ type: "spring", damping: 14 }}
+                className="text-center"
+              >
+                <span className="text-[140px] block drop-shadow-[0_0_30px_rgba(251,191,36,0.8)]">🐉</span>
+                <p className="text-amber-400 font-black text-2xl mt-2 tracking-[0.2em] drop-shadow-[0_0_12px_rgba(251,191,36,0.6)]">
+                  GOAL CONQUERED
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* 🔥 Phoenix Alert — decorative flourish when an item is restored via
           shake-to-undo. Fades up and flies off to the top so the user sees
           their transaction rising from the ashes. */}
-      <AnimatePresence>
-        {phoenixAlert && (
-          <motion.div
-            initial={{ opacity: 0, y: 40, scale: 0.6 }}
-            animate={{ opacity: 1, y: -120, scale: 1.1 }}
-            exit={{ opacity: 0, y: -180, scale: 1.3 }}
-            transition={{ duration: 1.8, ease: "easeOut" }}
-            aria-hidden="true"
-            className="fixed left-1/2 top-2/3 -translate-x-1/2 z-[500] pointer-events-none"
-          >
-            <span className="text-[100px] block drop-shadow-[0_0_20px_rgba(239,68,68,0.6)]">🔥</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <AnimatePresence>
+          {phoenixAlert && (
+            <motion.div
+              initial={{ opacity: 0, y: 40, scale: 0.6 }}
+              animate={{ opacity: 1, y: -120, scale: 1.1 }}
+              exit={{ opacity: 0, y: -180, scale: 1.3 }}
+              transition={{ duration: 1.8, ease: "easeOut" }}
+              aria-hidden="true"
+              className="fixed left-1/2 top-2/3 -translate-x-1/2 z-[500] pointer-events-none"
+            >
+              <span className="text-[100px] block drop-shadow-[0_0_20px_rgba(239,68,68,0.6)]">🔥</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {/* Shark Undo Animation */}
-      <AnimatePresence>
-        {sharkUndo && (
-          <motion.div
-            initial={{ x: "-100%", opacity: 0 }}
-            animate={{ x: "120%", opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 1.2, ease: "easeInOut" }}
-            className="fixed top-1/2 -mt-16 left-0 z-[500] pointer-events-none"
-          >
-            <span className="text-[100px] block">🦈</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        {/* Shark Undo Animation */}
+        <AnimatePresence>
+          {sharkUndo && (
+            <motion.div
+              initial={{ x: "-100%", opacity: 0 }}
+              animate={{ x: "120%", opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.2, ease: "easeInOut" }}
+              className="fixed top-1/2 -mt-16 left-0 z-[500] pointer-events-none"
+            >
+              <span className="text-[100px] block">🦈</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {/* Global Security Confirmation Modal */}
-      <AnimatePresence>
-        {confirmState.isOpen && (
-          <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
-             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={closeConfirm} aria-hidden="true" className="absolute inset-0 bg-black/40 backdrop-blur-md" />
-             <motion.div initial={{ y: 20, opacity: 0, scale: 0.95 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 20, opacity: 0, scale: 0.95 }} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 space-y-4 border border-border/50">
-               <div>
+        {/* Global Security Confirmation Modal */}
+        <AnimatePresence>
+          {confirmState.isOpen && (
+            <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={closeConfirm} aria-hidden="true" className="absolute inset-0 bg-black/40 backdrop-blur-md" />
+              <motion.div initial={{ y: 20, opacity: 0, scale: 0.95 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 20, opacity: 0, scale: 0.95 }} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 space-y-4 border border-border/50">
+                <div>
                   <h3 id="confirm-title" className="font-bold text-lg text-foreground leading-tight">{confirmState.title}</h3>
                   <p id="confirm-message" className="text-sm text-muted-foreground font-medium mt-1.5">{confirmState.message}</p>
-               </div>
-               
-               <div className="flex gap-3 pt-2">
-                 <button type="button" onClick={closeConfirm} className="flex-1 py-3 bg-muted rounded-xl font-bold text-sm text-foreground hover:bg-border transition-colors outline-none focus:ring-2 focus:ring-border">
-                   Cancel
-                 </button>
-                 <button
-                   type="button"
-                   onClick={() => { confirmState.onConfirm(); closeConfirm(); }}
-                   className="flex-1 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold text-sm active:scale-95 transition-all outline-none focus:ring-2 focus:ring-red-500/50 shadow-sm"
-                 >
-                   Delete
-                 </button>
-               </div>
-             </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <button type="button" onClick={closeConfirm} className="flex-1 py-3 bg-muted rounded-xl font-bold text-sm text-foreground hover:bg-border transition-colors outline-none focus:ring-2 focus:ring-border">
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { confirmState.onConfirm(); closeConfirm(); }}
+                    className="flex-1 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold text-sm active:scale-95 transition-all outline-none focus:ring-2 focus:ring-red-500/50 shadow-sm"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
       </AppContext.Provider>
     </AppDataContext.Provider>
   );

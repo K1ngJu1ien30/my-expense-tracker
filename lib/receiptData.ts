@@ -11,6 +11,7 @@
  */
 
 import type { Transaction } from "./types";
+import { isPersonalExpense, isPersonalIncome } from "./sharedPools";
 
 export type ReceiptMonth = { year: number; month: number /* 0-indexed */ };
 
@@ -90,7 +91,7 @@ export function deriveReceiptPayload(
 
     // In-range: contribute to this month's stats.
     if (when >= monthStart && when <= monthEnd) {
-      if (tx.type === "Expense") {
+      if (isPersonalExpense(tx)) {
         expenseTotal += amt;
         expenseCount += 1;
         if (amt > biggestSplurge) biggestSplurge = amt;
@@ -98,15 +99,15 @@ export function deriveReceiptPayload(
         catTotals[cat] = (catTotals[cat] || 0) + amt;
         dayTouched.add(new Date(tx.date).getDate());
         if (tx.account) accounts.add(tx.account);
-      } else if (tx.type === "Income" && tx.status !== "pending") {
+      } else if (isPersonalIncome(tx) && tx.status !== "pending") {
         incomeTotal += amt;
         if (tx.account) accounts.add(tx.account);
       }
-      // Transfers are intentionally excluded — they're not spend or earn.
+      // Transfers & pool reserves are intentionally excluded — they're not spend or earn.
     }
 
     // Previous month: only need the expense total for the comparison.
-    if (when >= prevStart && when <= prevEnd && tx.type === "Expense") {
+    if (when >= prevStart && when <= prevEnd && isPersonalExpense(tx)) {
       prevExpenseTotal += amt;
     }
   }

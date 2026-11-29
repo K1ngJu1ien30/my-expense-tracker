@@ -2,7 +2,8 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
 import { motion, AnimatePresence, PanInfo, useDragControls } from "framer-motion";
-import { X, ArrowRight, Sparkles, ChevronDown, SlidersHorizontal, CreditCard } from "lucide-react";
+import { X, ArrowRight, Sparkles, ChevronDown, SlidersHorizontal, CreditCard, Lock } from "lucide-react";
+import Link from "next/link";
 import { cn, formatLocalDate, getLocalDateKeyFromIso, parseLocalDateToIso, roundCurrency } from "@/lib/utils";
 import { convertCurrencySafe } from "@/lib/balance";
 
@@ -19,17 +20,21 @@ type TxType = "Expense" | "Income" | "Transfer";
 const SegmentedControl = memo(function SegmentedControl({
   value,
   onChange,
+  disabled = false,
 }: {
   value: TxType;
   onChange: (val: TxType) => void;
+  disabled?: boolean;
 }) {
   const options: TxType[] = ["Expense", "Income", "Transfer"];
   return (
-    <div className="flex bg-muted p-1 rounded-2xl relative w-full mb-5">
+    <div className={cn("flex bg-muted p-1 rounded-2xl relative w-full mb-5", disabled && "opacity-60 pointer-events-none")}>
       {options.map((opt) => (
         <button
           key={opt}
-          onClick={() => onChange(opt)}
+          type="button"
+          disabled={disabled}
+          onClick={() => !disabled && onChange(opt)}
           className={cn(
             "flex-1 py-2 text-sm font-semibold rounded-xl relative z-10 transition-colors",
             value === opt ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"
@@ -63,12 +68,14 @@ const ScrollPillSelector = memo(function ScrollPillSelector({
   onChange,
   ariaLabel,
   creditCardKeys,
+  disabled = false,
 }: {
   options: string[];
   value: string;
   onChange: (val: string) => void;
   ariaLabel?: string;
   creditCardKeys?: ReadonlySet<string>;
+  disabled?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLButtonElement>(null);
@@ -100,7 +107,7 @@ const ScrollPillSelector = memo(function ScrollPillSelector({
       ref={containerRef}
       role="radiogroup"
       aria-label={ariaLabel}
-      className="flex gap-2 overflow-x-auto hide-scrollbar pb-1 snap-x"
+      className={cn("flex gap-2 overflow-x-auto hide-scrollbar pb-1 snap-x", disabled && "opacity-60 pointer-events-none")}
     >
       {options.map((opt) => {
         const isActive = value === opt;
@@ -110,9 +117,11 @@ const ScrollPillSelector = memo(function ScrollPillSelector({
           <button
             key={opt}
             ref={isActive ? selectedRef : null}
+            type="button"
+            disabled={disabled}
             role="radio"
             aria-checked={isActive}
-            onClick={() => onChange(opt)}
+            onClick={() => !disabled && onChange(opt)}
             className={cn(
               "whitespace-nowrap px-4 py-2 rounded-full text-sm font-medium transition-colors shrink-0 snap-start inline-flex items-center gap-1.5",
               isActive
@@ -301,6 +310,7 @@ export default function TransactionModal({
     () => (editTransactionId ? transactions.find(t => t.id === editTransactionId) ?? null : null),
     [editTransactionId, transactions]
   );
+  const isPoolLocked = Boolean(editTransaction?.pool_id);
 
   // Category order intentionally follows the user's Settings → Manage
   // Categories drag-order VERBATIM. An earlier iteration tried to
@@ -643,7 +653,29 @@ export default function TransactionModal({
                 </button>
               </div>
 
-              <SegmentedControl value={txType} onChange={setTxType} />
+              {isPoolLocked && (
+                <div className="mb-4 p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/30 flex items-start gap-2.5">
+                  <Lock className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="flex-1 min-w-0 text-xs">
+                    <p className="font-bold text-teal-700 dark:text-teal-300">
+                      Shared Pool Entry (Amount &amp; Account Locked)
+                    </p>
+                    <p className="text-muted-foreground mt-0.5 leading-snug">
+                      Only date, category, and note can be edited here to protect pool reserves. To adjust amounts or undo a cycle, manage this entry in{" "}
+                      <Link
+                        href="/hub/shared-pools"
+                        onClick={handleClose}
+                        className="font-bold text-teal-600 dark:text-teal-400 underline"
+                      >
+                        Hub → Shared Pools
+                      </Link>
+                      .
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <SegmentedControl value={txType} onChange={setTxType} disabled={isPoolLocked} />
 
               {/* Amount block — tightened padding (py-4 vs old py-6). The RM/SGD/USD/JPY
                   picker that was a row of 4 full-size pills is now collapsed into a
@@ -661,10 +693,14 @@ export default function TransactionModal({
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowCurrencyPicker(v => !v)}
+                    disabled={isPoolLocked}
+                    onClick={() => !isPoolLocked && setShowCurrencyPicker(v => !v)}
                     aria-label={`Currency ${modalCurrency} — tap to change`}
                     aria-expanded={showCurrencyPicker}
-                    className="flex items-center gap-1 bg-card border border-border/50 rounded-lg px-2 py-1 shrink-0 shadow-sm active:scale-95 transition-all"
+                    className={cn(
+                      "flex items-center gap-1 bg-card border border-border/50 rounded-lg px-2 py-1 shrink-0 shadow-sm transition-all",
+                      isPoolLocked ? "opacity-60 cursor-not-allowed" : "active:scale-95"
+                    )}
                   >
                     <span className="text-[10px] font-black tracking-wider text-foreground">
                       {modalCurrency}
@@ -681,15 +717,18 @@ export default function TransactionModal({
                     placeholder="0.00"
                     aria-label="Amount"
                     aria-invalid={!!amountError}
+                    disabled={isPoolLocked}
                     value={amount}
                     onChange={(e) => {
+                      if (isPoolLocked) return;
                       hasUserDraftRef.current = true;
                       setAmount(e.target.value);
                       if (amountError) setAmountError(null);
                     }}
                     className={cn(
                       "bg-transparent text-5xl font-black outline-none flex-1 min-w-0 text-center placeholder:text-muted",
-                      amountError ? "text-rose-500" : "text-foreground"
+                      amountError ? "text-rose-500" : "text-foreground",
+                      isPoolLocked && "opacity-70 cursor-not-allowed"
                     )}
                   />
                 </div>
@@ -758,7 +797,7 @@ export default function TransactionModal({
                   <div className="p-4 bg-muted/30 rounded-2xl border border-border/50 flex flex-col gap-2">
                     <div>
                       <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1.5">From Account</label>
-                      <ScrollPillSelector options={accounts} value={account} onChange={handleSelectAccount} ariaLabel="From account" creditCardKeys={creditCardKeys} />
+                      <ScrollPillSelector options={accounts} value={account} onChange={handleSelectAccount} ariaLabel="From account" creditCardKeys={creditCardKeys} disabled={isPoolLocked} />
                     </div>
                     <div className="flex justify-center rounded-full relative z-10 w-full -my-0.5">
                       <div className="bg-card border border-border p-1 rounded-full shadow-sm text-muted-foreground">
@@ -767,7 +806,7 @@ export default function TransactionModal({
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1.5">To Account</label>
-                      <ScrollPillSelector options={accounts} value={toAccount} onChange={handleSelectToAccount} ariaLabel="To account" creditCardKeys={creditCardKeys} />
+                      <ScrollPillSelector options={accounts} value={toAccount} onChange={handleSelectToAccount} ariaLabel="To account" creditCardKeys={creditCardKeys} disabled={isPoolLocked} />
                     </div>
                     {accounts.length < 2 ? (
                       <p className="text-[11px] font-semibold text-amber-500 bg-amber-500/10 px-3 py-1.5 rounded-xl text-center mt-1">
@@ -788,6 +827,7 @@ export default function TransactionModal({
                       onChange={handleSelectAccount}
                       ariaLabel="Account"
                       creditCardKeys={creditCardKeys}
+                      disabled={isPoolLocked}
                     />
                     {accountError && (
                       <p role="alert" className="text-[11px] font-semibold text-rose-500 mt-1 animate-in fade-in">
@@ -1045,9 +1085,8 @@ export default function TransactionModal({
                               cycleVelocity();
                             }
                           }}
-                          aria-label={`Exclude from spending velocity — currently ${
-                            effectivelyExcluded ? "excluded" : "included"
-                          }${isVelocityOverride ? " (manual override)" : " (by category rule)"}`}
+                          aria-label={`Exclude from spending velocity — currently ${effectivelyExcluded ? "excluded" : "included"
+                            }${isVelocityOverride ? " (manual override)" : " (by category rule)"}`}
                         >
                           <div className="min-w-0 flex-1 pr-3">
                             <p className="text-xs font-bold text-foreground">Exclude from Velocity</p>
@@ -1065,15 +1104,13 @@ export default function TransactionModal({
                             </p>
                           </div>
                           <div
-                            className={`w-10 h-6 rounded-full transition-colors relative flex items-center pointer-events-none shrink-0 ${
-                              effectivelyExcluded ? "" : "bg-muted border border-border"
-                            }`}
+                            className={`w-10 h-6 rounded-full transition-colors relative flex items-center pointer-events-none shrink-0 ${effectivelyExcluded ? "" : "bg-muted border border-border"
+                              }`}
                             style={effectivelyExcluded ? { backgroundColor: accentColor } : {}}
                           >
                             <div
-                              className={`w-4 h-4 bg-card rounded-full shadow-sm absolute transition-transform ${
-                                effectivelyExcluded ? "translate-x-[20px]" : "translate-x-[3px]"
-                              }`}
+                              className={`w-4 h-4 bg-card rounded-full shadow-sm absolute transition-transform ${effectivelyExcluded ? "translate-x-[20px]" : "translate-x-[3px]"
+                                }`}
                             />
                             {isVelocityOverride && (
                               <div
@@ -1228,26 +1265,26 @@ export default function TransactionModal({
                           : "none";
 
                       const payload = {
-                         type: txType,
-                         amount: finalAmount,
-                         category:
-                           txType === "Transfer"
-                             ? "Transfer"
-                             : txType === "Income"
-                               ? ""
-                               : category,
-                         account,
-                         account_id: resolvedAcc?.id,
-                         to_account: txType === "Transfer" ? toAccount : undefined,
-                         to_account_id: resolvedToAcc?.id,
-                         note: finalNote,
-                         date: parseLocalDateToIso(date, editTransaction?.date),
-                         status: txType === "Income" ? status : "cleared",
-                         is_claimable: txType === "Expense" ? isClaimable : false,
-                         claim_status: preservedClaimStatus,
-                         exclude_from_velocity:
-                           txType === "Expense" ? excludeFromVelocity : null,
-                         credit_card_tx_type: effectiveCcTxType,
+                        type: txType,
+                        amount: finalAmount,
+                        category:
+                          txType === "Transfer"
+                            ? "Transfer"
+                            : txType === "Income"
+                              ? ""
+                              : category,
+                        account,
+                        account_id: resolvedAcc?.id,
+                        to_account: txType === "Transfer" ? toAccount : undefined,
+                        to_account_id: resolvedToAcc?.id,
+                        note: finalNote,
+                        date: parseLocalDateToIso(date, editTransaction?.date),
+                        status: txType === "Income" ? status : "cleared",
+                        is_claimable: txType === "Expense" ? isClaimable : false,
+                        claim_status: preservedClaimStatus,
+                        exclude_from_velocity:
+                          txType === "Expense" ? excludeFromVelocity : null,
+                        credit_card_tx_type: effectiveCcTxType,
                       };
 
                       const actionLabel =
@@ -1256,27 +1293,37 @@ export default function TransactionModal({
                           : txType;
 
                       if (editTransactionId) {
-                         const updateRes = await updateTransaction(editTransactionId, payload);
-                         if (updateRes.success) {
-                           triggerToast(`✅ ${actionLabel} updated successfully!`);
-                           handleClose();
-                         } else {
-                           NativeHaptics.errorShake();
-                           triggerToast(`❌ Update failed: ${updateRes.error || "Please try again."}`);
-                         }
+                        const updatePayload = isPoolLocked
+                          ? {
+                            note: finalNote,
+                            date: parseLocalDateToIso(date, editTransaction?.date),
+                            ...(editTransaction?.type === "Expense" ? { category } : {}),
+                            ...(editTransaction?.pool_entry_type === "pool_personal_share"
+                              ? { exclude_from_velocity: excludeFromVelocity }
+                              : {}),
+                          }
+                          : payload;
+                        const updateRes = await updateTransaction(editTransactionId, updatePayload);
+                        if (updateRes.success) {
+                          triggerToast(`✅ ${actionLabel} updated successfully!`);
+                          handleClose();
+                        } else {
+                          NativeHaptics.errorShake();
+                          triggerToast(`❌ Update failed: ${updateRes.error || "Please try again."}`);
+                        }
                       } else {
-                         const saveRes = await addTransaction(payload);
-                         if (saveRes.success) {
-                           if (saveRes.status === "synced") {
-                             triggerToast(`✅ ${actionLabel} saved!`);
-                           } else {
-                             triggerToast(`⏳ ${actionLabel} saved offline (Pending Sync)`);
-                           }
-                           handleClose();
-                         } else {
-                           NativeHaptics.errorShake();
-                           triggerToast(`❌ Save failed: ${saveRes.error || "Please try again."}`);
-                         }
+                        const saveRes = await addTransaction(payload);
+                        if (saveRes.success) {
+                          if (saveRes.status === "synced") {
+                            triggerToast(`✅ ${actionLabel} saved!`);
+                          } else {
+                            triggerToast(`⏳ ${actionLabel} saved offline (Pending Sync)`);
+                          }
+                          handleClose();
+                        } else {
+                          NativeHaptics.errorShake();
+                          triggerToast(`❌ Save failed: ${saveRes.error || "Please try again."}`);
+                        }
                       }
                     } catch (err) {
                       console.error("Save transaction error:", err);

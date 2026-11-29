@@ -6,6 +6,7 @@ import type {
   Account,
   CreditCardPayment,
   CreditCardStatement,
+  SharedPool,
   Subscription,
   Transaction,
   CashbackRecord,
@@ -17,6 +18,8 @@ export type AccountDependencyCounts = {
   payments: number;
   subscriptions: number;
   cashback: number;
+  sharedPools: number;
+  activePoolReserve: number;
   total: number;
 };
 
@@ -49,6 +52,7 @@ export function checkAccountDependencies(
     fixedBills?: Subscription[];
     utilities?: Subscription[];
     cashbackRecords?: CashbackRecord[];
+    sharedPools?: SharedPool[];
   }
 ): AccountDependencyResult {
   const {
@@ -59,6 +63,7 @@ export function checkAccountDependencies(
     fixedBills = [],
     utilities = [],
     cashbackRecords = [],
+    sharedPools = [],
   } = contextData;
 
   const accId = account.id;
@@ -102,14 +107,30 @@ export function checkAccountDependencies(
     return cardLower === accNameLower || destLower === accNameLower;
   }).length;
 
+  // 6. Shared Pools check (holding or billing account, plus active reserves)
+  const linkedPools = sharedPools.filter(
+    (p) => Boolean(accId) && (p.holdingAccountId === accId || p.billingAccountId === accId)
+  );
+  const sharedPoolCount = linkedPools.length;
+  const activePoolReserveCents = linkedPools.reduce((sum, p) => {
+    if (p.holdingAccountId !== accId || p.status === "completed") return sum;
+    return (
+      sum +
+      Math.round(Number(p.friendsReserveBalance || 0) * 100) +
+      Math.round(Number(p.userPrefundBalance || 0) * 100)
+    );
+  }, 0);
+  const activePoolReserve = activePoolReserveCents / 100;
+
   const total =
     transactionCount +
     statementCount +
     paymentCount +
     subscriptionCount +
-    cashbackCount;
+    cashbackCount +
+    sharedPoolCount;
 
-  const hasDependencies = total > 0;
+  const hasDependencies = total > 0 || activePoolReserve > 0;
   const canDelete = !hasDependencies;
 
   const parts: string[] = [];
@@ -128,6 +149,11 @@ export function checkAccountDependencies(
   if (cashbackCount > 0) {
     parts.push(`${cashbackCount} cashback record${cashbackCount === 1 ? "" : "s"}`);
   }
+  if (sharedPoolCount > 0) {
+    const reserveNote =
+      activePoolReserve > 0 ? ` (${activePoolReserve.toFixed(2)} reserved)` : "";
+    parts.push(`${sharedPoolCount} shared pool${sharedPoolCount === 1 ? "" : "s"}${reserveNote}`);
+  }
 
   const breakdownText =
     parts.length > 0 ? parts.join(", ") : "no linked financial records";
@@ -145,6 +171,8 @@ export function checkAccountDependencies(
       payments: paymentCount,
       subscriptions: subscriptionCount,
       cashback: cashbackCount,
+      sharedPools: sharedPoolCount,
+      activePoolReserve,
       total,
     },
     reason,

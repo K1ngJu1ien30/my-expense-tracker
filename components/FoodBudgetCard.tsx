@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { UtensilsCrossed } from "lucide-react";
 import { useAppData } from "@/lib/context";
 import { convertCurrencySafe } from "@/lib/balance";
+import { isPersonalExpense } from "@/lib/sharedPools";
 import { roundCurrency } from "@/lib/utils";
 
 export default function FoodBudgetCard() {
@@ -25,7 +26,7 @@ export default function FoodBudgetCard() {
     let monthlyCents = 0;
 
     transactions.forEach(tx => {
-      if (tx.type !== "Expense" || tx.deleted_at) return;
+      if (!isPersonalExpense(tx)) return;
       if (!tx.category?.toLowerCase().includes("food")) return;
       const d = new Date(tx.date);
       if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) {

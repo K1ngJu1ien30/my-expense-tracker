@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useAppData } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import { convertCurrencySafe } from "@/lib/balance";
+import { isPersonalExpense } from "@/lib/sharedPools";
 import { getHeatmapTileStyle } from "@/lib/heatmap";
 import type { Transaction } from "@/lib/types";
 
@@ -61,7 +62,7 @@ export default function CalendarPage() {
     const map = new Map<string, { totalCents: number; total: number; txs: Transaction[] }>();
 
     transactions.forEach((t) => {
-      if (t.type !== "Expense" || t.deleted_at) return;
+      if (!isPersonalExpense(t)) return;
       const d = new Date(t.date);
       if (isNaN(d.getTime())) return;
 
@@ -176,11 +177,10 @@ export default function CalendarPage() {
               setViewMode("month");
               NativeHaptics.lightTick();
             }}
-            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              viewMode === "month"
+            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${viewMode === "month"
                 ? "bg-foreground text-background shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
-            }`}
+              }`}
           >
             Month
           </button>
@@ -190,11 +190,10 @@ export default function CalendarPage() {
               setViewMode("year");
               NativeHaptics.lightTick();
             }}
-            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              viewMode === "year"
+            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${viewMode === "year"
                 ? "bg-foreground text-background shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
-            }`}
+              }`}
           >
             Year
           </button>
@@ -388,11 +387,10 @@ export default function CalendarPage() {
                   setViewMode("month");
                   NativeHaptics.lightTick();
                 }}
-                className={`bg-card p-4 rounded-3xl border transition-all text-left space-y-2 hover:scale-[1.02] active:scale-95 ${
-                  isCurrentMonth
+                className={`bg-card p-4 rounded-3xl border transition-all text-left space-y-2 hover:scale-[1.02] active:scale-95 ${isCurrentMonth
                     ? "border-primary/50 shadow-soft"
                     : "border-border/40 hover:border-border"
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black text-foreground">{monthName}</span>
@@ -420,9 +418,8 @@ export default function CalendarPage() {
                     return (
                       <div
                         key={dayIdx}
-                        className={`h-1.5 rounded-sm ${
-                          amt > 150 ? "bg-red-500" : amt > 50 ? "bg-rose-600" : amt > 0 ? "bg-rose-800/80" : "bg-muted/40"
-                        }`}
+                        className={`h-1.5 rounded-sm ${amt > 150 ? "bg-red-500" : amt > 50 ? "bg-rose-600" : amt > 0 ? "bg-rose-800/80" : "bg-muted/40"
+                          }`}
                       />
                     );
                   })}

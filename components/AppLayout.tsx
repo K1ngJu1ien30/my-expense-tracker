@@ -93,7 +93,9 @@ function GlobalModalsHost() {
     setEditTransactionId,
     showCreditCardPaymentModal,
     setShowCreditCardPaymentModal,
+    closeCreditCardPayment,
     activePaymentCardId,
+    paymentPrefill,
     isOffline,
   } = useAppContext();
   const router = useRouter();
@@ -136,16 +138,16 @@ function GlobalModalsHost() {
             }
           });
           if (cancelled) {
-            listener.remove().catch(() => {});
+            listener.remove().catch(() => { });
           } else {
             handle = listener;
           }
         })
-        .catch(() => {});
-    } catch {}
+        .catch(() => { });
+    } catch { }
     return () => {
       cancelled = true;
-      handle?.remove().catch(() => {});
+      handle?.remove().catch(() => { });
     };
   }, [router, setEditTransactionId, setShowCreditCardPaymentModal, setShowTransactionModal]);
 
@@ -158,8 +160,9 @@ function GlobalModalsHost() {
       />
       <CreditCardPaymentModal
         isOpen={showCreditCardPaymentModal}
-        onClose={() => setShowCreditCardPaymentModal(false)}
+        onClose={closeCreditCardPayment}
         initialCardId={activePaymentCardId}
+        initialPrefill={paymentPrefill}
         isOffline={isOffline}
       />
     </>
@@ -235,7 +238,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             await SystemBars.setStyle({
               style: isDark ? SystemBarsStyle.Dark : SystemBarsStyle.Light,
             });
-          } catch {}
+          } catch { }
         };
 
         void updateSystemBars();
@@ -267,7 +270,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   // App-Switcher Privacy Blur + greeting refresh on resume
   useEffect(() => {
-    try { localStorage.removeItem("ai_greeting_cache"); } catch {}
+    try { localStorage.removeItem("ai_greeting_cache"); } catch { }
 
     let cancelled = false;
     let handle: { remove: () => Promise<void> } | null = null;
@@ -284,22 +287,22 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             } else if (backgroundedAt != null) {
               const awayMs = Date.now() - backgroundedAt;
               if (awayMs > 5 * 60 * 1000) {
-                try { localStorage.removeItem("ai_greeting_cache"); } catch {}
+                try { localStorage.removeItem("ai_greeting_cache"); } catch { }
               }
               backgroundedAt = null;
             }
           });
           if (cancelled) {
-            listener.remove().catch(() => {});
+            listener.remove().catch(() => { });
           } else {
             handle = listener;
           }
         })
-        .catch(() => {});
-    } catch {}
+        .catch(() => { });
+    } catch { }
     return () => {
       cancelled = true;
-      handle?.remove().catch(() => {});
+      handle?.remove().catch(() => { });
     };
   }, []);
 
