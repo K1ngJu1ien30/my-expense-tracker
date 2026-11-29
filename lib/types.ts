@@ -195,6 +195,7 @@ export type CreditCardPaymentPrefill = {
   amount?: number;
   paymentType?: CreditCardPaymentType;
   note?: string;
+  openStatementForm?: boolean;
 };
 
 export type CreditCardTxType =

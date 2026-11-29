@@ -776,8 +776,8 @@ export default function Dashboard() {
                   </div>
                   <span
                     className={`text-base sm:text-lg font-bold tracking-tight ${!isGodMode && balanceRevealed && totalBalance > 1_000_000
-                        ? "rich-sparkle text-amber-300"
-                        : "text-white"
+                      ? "rich-sparkle text-amber-300"
+                      : "text-white"
                       }`}
                   >
                     {isGodMode

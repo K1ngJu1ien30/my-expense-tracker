@@ -42,7 +42,6 @@ export function calculateInterestProjection(params: {
 }): InterestProjection {
   const {
     activeCard,
-    cardDebt,
     latestStatement,
     statementRemaining,
     minimumRemaining,
@@ -56,71 +55,52 @@ export function calculateInterestProjection(params: {
 
   const todayTime = dateKeyToUtcMs(referenceDateStr);
 
-  // 2. Evaluate statement cycle & grace period
-  if (latestStatement) {
+  // 2. Revolving-debt interest warnings/projections ONLY trigger when an actual
+  // issued statement exists with due_date < today and remaining_balance > 0.
+  if (latestStatement && !latestStatement.isSettled && statementRemaining > 0.005) {
     const dueTime = dateKeyToUtcMs(latestStatement.dueDate);
     const diffDays = Math.round((dueTime - todayTime) / 86400000);
     const isOverdue = diffDays < 0;
 
-    if (statementRemaining <= 0.005) {
-      // Statement is fully settled
+    if (isOverdue) {
+      const baseBalance = roundCurrency(statementRemaining);
+      const dailyInterest = (baseBalance * (apr / 100)) / 365;
+      const monthlyInterest = dailyInterest * 30;
+
+      // Late payment fee: standard Malaysian credit card rule is 1% of total unpaid balance, min RM 10, max RM 100
+      const potentialLateFee =
+        minimumRemaining > 0
+          ? Math.min(100, Math.max(10, roundCurrency(baseBalance * 0.01)))
+          : 0;
+
       return {
         apr,
         dailyRatePct,
-        unpaidBalance: 0,
-        estimatedDailyCharge: 0,
-        estimatedMonthlyCharge: 0,
-        gracePeriodActive: true,
-        isOverdue: false,
-        potentialLateFee: 0,
-        daysRemainingInCycle: Math.max(0, diffDays),
+        unpaidBalance: baseBalance,
+        estimatedDailyCharge: roundCurrency(dailyInterest),
+        estimatedMonthlyCharge: roundCurrency(monthlyInterest),
+        gracePeriodActive: false,
+        isOverdue: true,
+        potentialLateFee: roundCurrency(potentialLateFee),
+        daysRemainingInCycle: 0,
       };
     }
 
-    // Statement balance remains unpaid
-    const baseBalance = roundCurrency(statementRemaining);
-    const dailyInterest = (baseBalance * (apr / 100)) / 365;
-    const monthlyInterest = dailyInterest * 30;
-
-    // Late payment fee: standard Malaysian credit card rule is 1% of total unpaid balance, min RM 10, max RM 100
-    let potentialLateFee = 0;
-    if (isOverdue && minimumRemaining > 0) {
-      potentialLateFee = Math.min(100, Math.max(10, roundCurrency(baseBalance * 0.01)));
-    }
-
+    // Unpaid statement still within grace period (due_date >= today)
     return {
       apr,
       dailyRatePct,
-      unpaidBalance: baseBalance,
-      estimatedDailyCharge: roundCurrency(dailyInterest),
-      estimatedMonthlyCharge: roundCurrency(monthlyInterest),
-      gracePeriodActive: !isOverdue && diffDays >= 0,
-      isOverdue,
-      potentialLateFee: roundCurrency(potentialLateFee),
+      unpaidBalance: roundCurrency(statementRemaining),
+      estimatedDailyCharge: 0,
+      estimatedMonthlyCharge: 0,
+      gracePeriodActive: true,
+      isOverdue: false,
+      potentialLateFee: 0,
       daysRemainingInCycle: Math.max(0, diffDays),
     };
   }
 
-  // 3. Fallback: No statement entered, but card has debt
-  if (cardDebt > 0) {
-    const baseBalance = roundCurrency(cardDebt);
-    const dailyInterest = (baseBalance * (apr / 100)) / 365;
-    const monthlyInterest = dailyInterest * 30;
-
-    return {
-      apr,
-      dailyRatePct,
-      unpaidBalance: baseBalance,
-      estimatedDailyCharge: roundCurrency(dailyInterest),
-      estimatedMonthlyCharge: roundCurrency(monthlyInterest),
-      gracePeriodActive: false,
-      isOverdue: false,
-      potentialLateFee: 0,
-      daysRemainingInCycle: 0,
-    };
-  }
-
-  // 4. Zero balance
+  // 3. No statement recorded, or statement settled (even when unbilled cardDebt > 0)
   return {
     apr,
     dailyRatePct,
@@ -130,6 +110,8 @@ export function calculateInterestProjection(params: {
     gracePeriodActive: true,
     isOverdue: false,
     potentialLateFee: 0,
-    daysRemainingInCycle: 0,
+    daysRemainingInCycle: latestStatement
+      ? Math.max(0, Math.round((dateKeyToUtcMs(latestStatement.dueDate) - todayTime) / 86400000))
+      : 0,
   };
 }

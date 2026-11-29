@@ -158,7 +158,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       ].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
       poolsRef.current = next;
       setSharedPools(next);
-      void localforage.setItem(poolsKey, next).catch(() => {});
+      void localforage.setItem(poolsKey, next).catch(() => { });
     },
     [poolsKey]
   );
@@ -170,7 +170,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
         : [...membersRef.current, updatedMember];
       membersRef.current = next;
       setSharedPoolMembers(next);
-      void localforage.setItem(membersKey, next).catch(() => {});
+      void localforage.setItem(membersKey, next).catch(() => { });
     },
     [membersKey]
   );
@@ -181,7 +181,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       const next = [...others, ...updatedPoolMembers];
       membersRef.current = next;
       setSharedPoolMembers(next);
-      void localforage.setItem(membersKey, next).catch(() => {});
+      void localforage.setItem(membersKey, next).catch(() => { });
     },
     [membersKey]
   );
@@ -194,7 +194,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       ].sort((a, b) => b.cycleNumber - a.cycleNumber);
       cyclesRef.current = next;
       setSharedPoolCycles(next);
-      void localforage.setItem(cyclesKey, next).catch(() => {});
+      void localforage.setItem(cyclesKey, next).catch(() => { });
     },
     [cyclesKey]
   );
@@ -292,7 +292,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           const mapped = (poolsRes.data as RawSharedPoolRow[]).map(mapPoolRow);
           poolsRef.current = mapped;
           setSharedPools(mapped);
-          void localforage.setItem(poolsKey, mapped).catch(() => {});
+          void localforage.setItem(poolsKey, mapped).catch(() => { });
         } else if (poolsRes.error && !isMissingTableOrColumnError(poolsRes.error.code)) {
           console.warn("[SharedPools] Failed to fetch pools:", poolsRes.error);
         }
@@ -301,7 +301,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           const mapped = (membersRes.data as RawSharedPoolMemberRow[]).map(mapMemberRow);
           membersRef.current = mapped;
           setSharedPoolMembers(mapped);
-          void localforage.setItem(membersKey, mapped).catch(() => {});
+          void localforage.setItem(membersKey, mapped).catch(() => { });
         } else if (membersRes.error && !isMissingTableOrColumnError(membersRes.error.code)) {
           console.warn("[SharedPools] Failed to fetch pool members:", membersRes.error);
         }
@@ -310,7 +310,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           const mapped = (cyclesRes.data as RawSharedPoolCycleRow[]).map(mapCycleRow);
           cyclesRef.current = mapped;
           setSharedPoolCycles(mapped);
-          void localforage.setItem(cyclesKey, mapped).catch(() => {});
+          void localforage.setItem(cyclesKey, mapped).catch(() => { });
         } else if (cyclesRes.error && !isMissingTableOrColumnError(cyclesRes.error.code)) {
           console.warn("[SharedPools] Failed to fetch pool cycles:", cyclesRes.error);
         }
@@ -723,7 +723,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           const nextCycles = cyclesRef.current.filter((c) => c.id !== res.undone_cycle_id);
           cyclesRef.current = nextCycles;
           setSharedPoolCycles(nextCycles);
-          void localforage.setItem(cyclesKey, nextCycles).catch(() => {});
+          void localforage.setItem(cyclesKey, nextCycles).catch(() => { });
         }
 
         if (Array.isArray(res.deleted_tx_ids) && res.deleted_tx_ids.length > 0) {
@@ -853,7 +853,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
           localforage.setItem(poolsKey, nextPools),
           localforage.setItem(membersKey, nextMembers),
           localforage.setItem(cyclesKey, nextCycles),
-        ]).catch(() => {});
+        ]).catch(() => { });
 
         return { success: true };
       } catch (err) {

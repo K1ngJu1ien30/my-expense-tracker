@@ -35,6 +35,7 @@ export type CreditCardCashbackModalProps = {
   accentColor: string;
   config?: CardRewardsConfig | null;
   cashbackRecords: CashbackRecord[];
+  initialTab?: "record" | "rules";
   onSaveConfig: (config: CardRewardsConfig) => Promise<void>;
   onRecordCashback: (params: {
     card: Account;
@@ -56,12 +57,13 @@ export default function CreditCardCashbackModal({
   accentColor,
   config,
   cashbackRecords,
+  initialTab = "record",
   onSaveConfig,
   onRecordCashback,
 }: CreditCardCashbackModalProps) {
   const { isOffline } = useAppContext();
   const displayCurrency = card.currencyCode || currency;
-  const [activeTab, setActiveTab] = useState<"record" | "rules">("record");
+  const [activeTab, setActiveTab] = useState<"record" | "rules">(initialTab);
 
   // ─── Record Cashback State ───────────────────────────────────────────────
   const [amountStr, setAmountStr] = useState("");
@@ -95,13 +97,14 @@ export default function CreditCardCashbackModal({
   // Re-sync rules & defaults when modal opens or active card / config changes
   useEffect(() => {
     if (!isOpen) return;
+    setActiveTab(initialTab ?? "record");
     setIsEnabled(config?.isEnabled ?? true);
     setMonthlyCapStr(config?.monthlyCap ? String(config.monthlyCap) : "");
     setMinSpendStr(config?.minSpendThreshold ? String(config.minSpendThreshold) : "");
     setRules(config?.rules && config.rules.length > 0 ? config.rules : DEFAULT_CASHBACK_RULES);
     setDateStr(formatLocalDate());
     setFormError(null);
-  }, [isOpen, card.id, card.name, config]);
+  }, [isOpen, card.id, card.name, config, initialTab]);
 
   // Filter valid bank / cash accounts for deposit destination
   const bankAccounts = useMemo(
@@ -269,13 +272,13 @@ export default function CreditCardCashbackModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="bg-card w-full max-w-lg rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90dvh]"
+        className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90dvh]"
       >
         {/* Header */}
         <div className="p-6 border-b border-border/50 flex items-center justify-between bg-muted/20">
@@ -342,7 +345,7 @@ export default function CreditCardCashbackModal({
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5 hide-scrollbar">
+        <div className="flex-1 overflow-y-auto p-6 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-6 space-y-5 hide-scrollbar">
           {activeTab === "record" ? (
             /* ─── TAB 1: RECORD CONFIRMED CASHBACK ───────────────────────── */
             <form onSubmit={handleRecordSubmit} className="space-y-4">

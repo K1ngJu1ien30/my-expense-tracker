@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { motion, AnimatePresence, PanInfo, useDragControls } from "framer-motion";
 import {
   X,
@@ -23,6 +23,7 @@ import {
   calculateMinimumRemaining,
 } from "@/lib/hooks/useCreditCardPayments";
 import { calculateAccountBalances } from "@/lib/balance";
+import { computeAccountPoolReserves } from "@/lib/sharedPools";
 import type { CreditCardPaymentPrefill, CreditCardPaymentType } from "@/lib/types";
 
 export default function CreditCardPaymentModal({
@@ -41,6 +42,7 @@ export default function CreditCardPaymentModal({
   const {
     accountObjects,
     transactions,
+    sharedPools,
     currency,
     accentColor,
     triggerToast,
@@ -72,7 +74,6 @@ export default function CreditCardPaymentModal({
   // ─── Active selections ───────────────────────────────────────────────────
   const [selectedCardId, setSelectedCardId] = useState<string>("");
   const [sourceAccountId, setSourceAccountId] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"form" | "history">("form");
   const [step, setStep] = useState<"edit" | "review" | "success">("edit");
 
   // Form inputs
@@ -97,11 +98,65 @@ export default function CreditCardPaymentModal({
   const paymentOperationIdRef = useRef<string | null>(null);
   const wasOpenRef = useRef(false);
 
+  // Balances & pool reserves — gated on `isOpen` so this globally mounted
+  // modal does zero full-ledger work while closed.
+  const balancesData = useMemo(
+    () =>
+      isOpen
+        ? calculateAccountBalances(accountObjects, transactions)
+        : {
+            breakdowns: [],
+            balancesByName: {} as Record<string, number>,
+            balancesById: {} as Record<string, number>,
+            orphanedTransactions: [],
+          },
+    [isOpen, accountObjects, transactions]
+  );
+
+  const poolReservesMap = useMemo(
+    () => (isOpen ? computeAccountPoolReserves(sharedPools) : new Map()),
+    [isOpen, sharedPools]
+  );
+
+  // Resolve smart default amount & preset for a card when no explicit prefill amount exists
+  const resolveDefaultForCard = useCallback(
+    (cardId: string): { preset: CreditCardPaymentType; amount: string } => {
+      const card = creditCards.find((c) => c.id === cardId || c.name === cardId);
+      if (!card) return { preset: "custom", amount: "" };
+
+      const bal =
+        balancesData.balancesByName[card.name] ??
+        (Number(card.openingBalance) || 0);
+      const cardDebt = bal < 0 ? Math.round(Math.abs(bal) * 100) / 100 : 0;
+
+      const cardStmts = statements
+        .filter((s) => s.accountId === card.id || s.accountId === card.name)
+        .sort((a, b) => new Date(b.statementDate).getTime() - new Date(a.statementDate).getTime());
+
+      const unsettled = cardStmts.find(
+        (s) =>
+          !s.isSettled &&
+          calculateStatementRemaining(s, creditCardPayments, creditCardAllocations) > 0.005
+      );
+      const stmtRem = unsettled
+        ? calculateStatementRemaining(unsettled, creditCardPayments, creditCardAllocations)
+        : 0;
+
+      if (stmtRem > 0.005) {
+        return { preset: "full_statement", amount: stmtRem.toFixed(2) };
+      }
+      if (cardDebt > 0) {
+        return { preset: "full_outstanding", amount: cardDebt.toFixed(2) };
+      }
+      return { preset: "custom", amount: "" };
+    },
+    [creditCards, balancesData.balancesByName, statements, creditCardPayments, creditCardAllocations]
+  );
+
   // ─── Initialize selected card and source ONLY on closed → open ───────────
   useEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
-      setActiveTab("form");
       setStep("edit");
       setSelectedStatementId(null);
       setPreset("custom");
@@ -119,17 +174,24 @@ export default function CreditCardPaymentModal({
     wasOpenRef.current = true;
 
     if (justOpened) {
+      setStep("edit");
       setSelectedStatementId(null);
       setPaymentDate(formatLocalDate());
       setErrorMessage(null);
+      setShowAddStatement(Boolean(initialPrefill?.openStatementForm));
 
       const targetCard = initialPrefill?.cardId || initialCardId;
+      let resolvedCardId = "";
       if (targetCard && creditCards.some((c) => c.id === targetCard || c.name === targetCard)) {
         const match = creditCards.find((c) => c.id === targetCard || c.name === targetCard);
-        setSelectedCardId(match?.id || targetCard);
-      } else if (creditCards.length > 0 && (!selectedCardId || !creditCards.some((c) => c.id === selectedCardId))) {
-        setSelectedCardId(creditCards[0].id || creditCards[0].name);
+        resolvedCardId = match?.id || targetCard;
+      } else if (creditCards.length > 0) {
+        resolvedCardId =
+          selectedCardId && creditCards.some((c) => c.id === selectedCardId)
+            ? selectedCardId
+            : creditCards[0].id || creditCards[0].name;
       }
+      setSelectedCardId(resolvedCardId);
 
       const targetSource = initialPrefill?.sourceAccountId;
       if (targetSource && liquidSources.some((s) => s.id === targetSource || s.name === targetSource)) {
@@ -141,29 +203,41 @@ export default function CreditCardPaymentModal({
         setSourceAccountId("");
       }
 
-      if (initialPrefill) {
+      if (initialPrefill && initialPrefill.amount !== undefined && initialPrefill.amount > 0) {
         setPreset(initialPrefill.paymentType ?? "custom");
-        setAmount(
-          initialPrefill.amount !== undefined && initialPrefill.amount > 0
-            ? Number(initialPrefill.amount).toFixed(2)
-            : ""
-        );
+        setAmount(Number(initialPrefill.amount).toFixed(2));
         setNote(initialPrefill.note ?? "");
       } else {
-        setPreset("custom");
-        setAmount("");
-        setNote("");
+        const def = resolveDefaultForCard(resolvedCardId);
+        setPreset(def.preset);
+        setAmount(def.amount);
+        setNote(initialPrefill?.note ?? "");
       }
     } else {
       // While open, only seed if empty (e.g. accounts arrived after open)
       if (!selectedCardId && creditCards.length > 0) {
-        setSelectedCardId(creditCards[0].id || creditCards[0].name);
+        const fallbackCardId = creditCards[0].id || creditCards[0].name;
+        setSelectedCardId(fallbackCardId);
+        if (!initialPrefill?.amount) {
+          const def = resolveDefaultForCard(fallbackCardId);
+          setPreset(def.preset);
+          setAmount(def.amount);
+        }
       }
       if (!sourceAccountId && liquidSources.length > 0) {
         setSourceAccountId(liquidSources[0].id || liquidSources[0].name);
       }
     }
-  }, [isOpen, initialCardId, initialPrefill, creditCards, liquidSources, selectedCardId, sourceAccountId]);
+  }, [
+    isOpen,
+    initialCardId,
+    initialPrefill,
+    creditCards,
+    liquidSources,
+    selectedCardId,
+    sourceAccountId,
+    resolveDefaultForCard,
+  ]);
 
   // Selected card object
   const currentCard = useMemo(
@@ -182,16 +256,6 @@ export default function CreditCardPaymentModal({
   const sourceCurrency = (currentSource?.currencyCode || currency).trim().toUpperCase();
   const isCurrencyMismatch = cardCurrency !== sourceCurrency;
 
-  // Balances calculation — gated on `isOpen` so this globally mounted modal
-  // does zero full-ledger work while closed.
-  const balancesData = useMemo(
-    () =>
-      isOpen
-        ? calculateAccountBalances(accountObjects, transactions)
-        : { breakdowns: [], balancesByName: {} as Record<string, number>, balancesById: {} as Record<string, number>, orphanedTransactions: [] },
-    [isOpen, accountObjects, transactions]
-  );
-
   // Live card debt: in balance engine, credit card debt is negative balance
   const currentCardDebt = useMemo(() => {
     if (!currentCard) return 0;
@@ -201,7 +265,7 @@ export default function CreditCardPaymentModal({
     return bal < 0 ? Math.round(Math.abs(bal) * 100) / 100 : 0;
   }, [currentCard, balancesData]);
 
-  // Source account live balance
+  // Source account live balance + Shared Pools spendable balance
   const sourceBalance = useMemo(() => {
     if (!currentSource) return 0;
     return (
@@ -209,6 +273,18 @@ export default function CreditCardPaymentModal({
       (Number(currentSource.openingBalance) || 0)
     );
   }, [currentSource, balancesData]);
+
+  const sourceReserved = useMemo(() => {
+    if (!currentSource) return 0;
+    const key = currentSource.id || currentSource.name;
+    const summary = poolReservesMap.get(key) || (currentSource.id ? poolReservesMap.get(currentSource.id) : undefined);
+    return summary ? summary.totalReservedCents / 100 : 0;
+  }, [currentSource, poolReservesMap]);
+
+  const sourceSpendable = useMemo(
+    () => Math.round((sourceBalance - sourceReserved) * 100) / 100,
+    [sourceBalance, sourceReserved]
+  );
 
   // Filter statements belonging to this card
   const cardStatements = useMemo(() => {
@@ -221,7 +297,6 @@ export default function CreditCardPaymentModal({
   // Find latest active / unsettled statement
   const activeStatement = useMemo(() => {
     if (!selectedStatementId) {
-      // Find oldest unsettled statement or latest statement
       const unsettled = cardStatements.find(
         (s) =>
           !s.isSettled &&
@@ -251,6 +326,10 @@ export default function CreditCardPaymentModal({
     );
   }, [activeStatement, creditCardPayments, creditCardAllocations]);
 
+  const hasUnpaidStatement = Boolean(
+    activeStatement && !activeStatement.isSettled && statementRemaining > 0.005
+  );
+
   // Is statement overdue?
   const isStatementOverdue = useMemo(() => {
     if (!activeStatement || activeStatement.isSettled || statementRemaining <= 0) return false;
@@ -277,8 +356,6 @@ export default function CreditCardPaymentModal({
       setAmount(minimumRemaining > 0 ? minimumRemaining.toFixed(2) : "");
     } else if (p === "full_outstanding") {
       setAmount(currentCardDebt > 0 ? currentCardDebt.toFixed(2) : "");
-    } else if (p === "custom") {
-      // Keep existing amount or clear if 0
     }
   };
 
@@ -286,8 +363,9 @@ export default function CreditCardPaymentModal({
   const handleCardChange = (cardId: string) => {
     setSelectedCardId(cardId);
     setSelectedStatementId(null);
-    setPreset("custom");
-    setAmount("");
+    const def = resolveDefaultForCard(cardId);
+    setPreset(def.preset);
+    setAmount(def.amount);
     setErrorMessage(null);
   };
 
@@ -446,10 +524,12 @@ export default function CreditCardPaymentModal({
   // Reset form
   const handleResetForm = () => {
     setStep("edit");
-    setAmount("");
+    const def = resolveDefaultForCard(selectedCardId);
+    setPreset(def.preset);
+    setAmount(def.amount);
     setNote("");
-    setPreset("custom");
     setErrorMessage(null);
+    paymentOperationIdRef.current = null;
   };
 
   // Drag handle for bottom sheet
@@ -475,7 +555,7 @@ export default function CreditCardPaymentModal({
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cc-payment-modal-title"
@@ -496,10 +576,10 @@ export default function CreditCardPaymentModal({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: "100%", opacity: 0 }}
             transition={{ type: "spring", damping: 28, stiffness: 300 }}
-            className="bg-card w-full max-w-lg rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-heavy border border-border/50 max-h-[92dvh] flex flex-col overflow-hidden text-foreground"
+            className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] shadow-heavy border border-border/50 max-h-[92dvh] flex flex-col overflow-hidden text-foreground"
           >
             {/* Header */}
-            <div className="pt-3 px-6 pb-4 border-b border-border/30 bg-muted/20 relative">
+            <div className="shrink-0 pt-3 px-5 pb-3.5 border-b border-border/30 bg-muted/20 relative">
               <div
                 onPointerDown={(e) => dragControls.start(e)}
                 className="w-full py-1 -mt-1 mb-2 flex justify-center cursor-grab active:cursor-grabbing touch-none sm:hidden"
@@ -507,201 +587,72 @@ export default function CreditCardPaymentModal({
               >
                 <div className="w-12 h-1.5 bg-muted-foreground/30 rounded-full" />
               </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-soft"
+                    className="w-9 h-9 rounded-2xl flex items-center justify-center text-white shadow-soft shrink-0"
                     style={{ backgroundColor: accentColor || "#3b82f6" }}
                   >
-                    <CreditCard className="w-5 h-5" aria-hidden="true" />
+                    <CreditCard className="w-4 h-4" aria-hidden="true" />
                   </div>
-                  <div>
-                    <h2 id="cc-payment-modal-title" className="text-lg font-black tracking-tight leading-tight">
+                  <div className="min-w-0">
+                    <h2 id="cc-payment-modal-title" className="text-base sm:text-lg font-black tracking-tight leading-tight truncate">
                       Pay Credit Card
                     </h2>
-                    <p className="text-[11px] font-semibold text-muted-foreground">
-                      Statement settlement & ledger repayment
+                    <p className="text-[11px] font-semibold text-muted-foreground truncate">
+                      {currentCard ? `${currentCard.name}${currentCard.cardDetails?.cardLastFour ? ` ••${currentCard.cardDetails.cardLastFour}` : ""}` : "Card repayment"}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {/* Tabs: Payment vs History */}
-                  <div className="flex bg-muted p-0.5 rounded-xl text-xs font-bold">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("form")}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg transition-all",
-                        activeTab === "form"
-                          ? "bg-card text-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      Pay
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("history")}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg transition-all",
-                        activeTab === "history"
-                          ? "bg-card text-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      History
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label="Close payment modal"
-                    className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors"
-                  >
-                    <X className="w-5 h-5" aria-hidden="true" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close payment modal"
+                  className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors shrink-0"
+                >
+                  <X className="w-5 h-5" aria-hidden="true" />
+                </button>
               </div>
             </div>
 
-            {/* Body Content */}
-            <div className="flex-1 overflow-y-auto hide-scrollbar p-5 space-y-4 pb-[calc(1.25rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-5">
+            {/* Scrollable Body Content */}
+            <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 pb-6 space-y-4">
               {creditCards.length === 0 ? (
-                <div className="text-center py-12 px-4 space-y-3">
+                <div className="text-center py-12 px-4 space-y-3 pb-[calc(2rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-12">
                   <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
                     <CreditCard className="w-6 h-6" />
                   </div>
                   <h3 className="font-bold text-base">No Credit Cards Configured</h3>
                   <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-                    Add a credit card account from Profile → Manage Accounts to track card limits, statements, and repayments.
+                    Add a credit card account from Profile → Manage Accounts to track limits, statements, and repayments.
                   </p>
-                </div>
-              ) : activeTab === "history" ? (
-                /* Payment History View */
-                <div className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground px-1">
-                    Recent Repayments for {currentCard?.name}
-                  </h3>
-                  {creditCardPayments.filter(
-                    (p) =>
-                      p.accountId === currentCard?.id ||
-                      p.accountId === currentCard?.name
-                  ).length === 0 ? (
-                    <div className="text-center py-10 text-muted-foreground text-xs font-medium bg-muted/20 rounded-2xl border border-dashed border-border/60">
-                      No payment history recorded for this card yet.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {creditCardPayments
-                        .filter(
-                          (p) =>
-                            p.accountId === currentCard?.id ||
-                            p.accountId === currentCard?.name
-                        )
-                        .map((p) => {
-                          const src = accountObjects.find(
-                            (a) => a.id === p.sourceAccountId || a.name === p.sourceAccountId
-                          );
-                          const paymentAllocations = creditCardAllocations.filter(
-                            (a) => a.paymentId === p.id
-                          );
-                          const totalAllocated = paymentAllocations.reduce(
-                            (sum, a) => sum + Number(a.allocatedAmount || 0),
-                            0
-                          );
-                          const unbilledAmount = Math.max(
-                            0,
-                            Math.round((Number(p.amount) - totalAllocated) * 100) / 100
-                          );
-
-                          return (
-                            <div
-                              key={p.id}
-                              className="bg-card p-3.5 rounded-2xl border border-border/60 flex items-center justify-between shadow-sm"
-                            >
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-xs font-bold text-foreground">
-                                    From {src?.name || "Bank Account"}
-                                  </span>
-                                  <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary">
-                                    {p.paymentType.replace("_", " ")}
-                                  </span>
-                                  {p.transactionId && (
-                                    <span className="text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1 rounded">
-                                      Ledger Linked
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {new Date(p.paymentDate).toLocaleDateString(undefined, {
-                                    year: "numeric",
-                                    month: "short",
-                                    day: "numeric",
-                                  })}
-                                  {p.note ? ` • ${p.note}` : ""}
-                                </p>
-                                {paymentAllocations.length > 0 && (
-                                  <p className="text-[10px] text-muted-foreground font-medium">
-                                    Allocated to statement: {currency} {totalAllocated.toFixed(2)}
-                                    {unbilledAmount > 0.01
-                                      ? ` • Unbilled: ${currency} ${unbilledAmount.toFixed(2)}`
-                                      : ""}
-                                  </p>
-                                )}
-                              </div>
-                              <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
-                                +{currency} {Number(p.amount).toFixed(2)}
-                              </span>
-                            </div>
-                          );
-                        })}
-                    </div>
-                  )}
                 </div>
               ) : step === "success" ? (
                 /* Success State */
-                <div className="text-center py-10 px-4 space-y-4">
+                <div className="text-center py-8 px-4 space-y-4">
                   <div className="w-16 h-16 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto shadow-soft">
                     <CheckCircle2 className="w-10 h-10" />
                   </div>
                   <div className="space-y-1">
                     <h3 className="text-xl font-black tracking-tight">Payment Recorded!</h3>
                     <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                      Repayment transfer posted to general ledger. Your credit card liability and bank balance have been updated.
+                      Repayment transfer posted. Card liability and bank balance are updated.
                     </p>
                   </div>
                   {isOffline && (
                     <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-600 dark:text-amber-400 text-xs font-semibold flex items-center gap-2 justify-center">
                       <Clock className="w-4 h-4 shrink-0" />
-                      <span>Saved locally. Will synchronize with cloud automatically once back online.</span>
+                      <span>Saved locally. Will sync automatically once back online.</span>
                     </div>
                   )}
-                  <div className="pt-4 flex gap-3">
-                    <button
-                      type="button"
-                      onClick={handleResetForm}
-                      className="flex-1 py-3 text-xs font-bold bg-muted hover:bg-border rounded-xl transition-colors"
-                    >
-                      Make Another Payment
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="flex-1 py-3 text-xs font-bold text-white bg-primary rounded-xl transition-all shadow-soft"
-                    >
-                      Done
-                    </button>
-                  </div>
                 </div>
               ) : step === "review" ? (
                 /* Confirmation Summary Step */
                 <div className="space-y-4">
                   <div className="p-4 bg-muted/30 rounded-2xl border border-border/60 space-y-3">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-2">
-                      Review Payment Confirmation
+                      Confirm Repayment
                     </h3>
 
                     <div className="flex justify-between items-center text-sm">
@@ -722,7 +673,7 @@ export default function CreditCardPaymentModal({
                     </div>
 
                     <div className="flex justify-between items-center text-sm">
-                      <span className="text-muted-foreground">Payment Preset</span>
+                      <span className="text-muted-foreground">Payment Type</span>
                       <span className="font-bold text-primary uppercase text-xs">
                         {preset.replace("_", " ")}
                       </span>
@@ -732,18 +683,25 @@ export default function CreditCardPaymentModal({
                       <div className="flex justify-between items-center text-sm">
                         <span className="text-muted-foreground">Statement Cycle</span>
                         <span className="font-semibold text-foreground text-xs">
-                          {activeStatement.statementDate} (Due: {activeStatement.dueDate})
+                          {activeStatement.statementDate} (Due {activeStatement.dueDate})
+                        </span>
+                      </div>
+                    )}
+
+                    {note.trim() && (
+                      <div className="flex justify-between items-center text-sm gap-3">
+                        <span className="text-muted-foreground shrink-0">Note</span>
+                        <span className="font-medium text-foreground text-xs truncate">
+                          {note.trim()}
                         </span>
                       </div>
                     )}
 
                     <div className="pt-2 border-t border-border/40 flex justify-between items-center">
                       <span className="font-bold text-foreground">Payment Amount</span>
-                      <div className="text-right">
-                        <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
-                          {cardCurrency} {Number(amount).toFixed(2)}
-                        </span>
-                      </div>
+                      <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                        {cardCurrency} {Number(amount).toFixed(2)}
+                      </span>
                     </div>
                   </div>
 
@@ -751,134 +709,95 @@ export default function CreditCardPaymentModal({
                   <div className="p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-2xl text-xs space-y-1.5 text-blue-600 dark:text-blue-300">
                     <div className="flex items-center gap-1.5 font-bold">
                       <Info className="w-4 h-4 shrink-0" />
-                      <span>Projected Balances Post-Payment:</span>
+                      <span>Projected Post-Payment Balances</span>
                     </div>
                     <div className="flex justify-between pl-5">
-                      <span>{currentSource?.name} Balance:</span>
+                      <span>{currentSource?.name} Total Balance:</span>
                       <span className="font-mono font-bold">
                         {sourceCurrency} {(sourceBalance - Number(amount)).toFixed(2)}
                       </span>
                     </div>
                     <div className="flex justify-between pl-5">
-                      <span>{currentCard?.name} Debt:</span>
+                      <span>{currentCard?.name} Outstanding:</span>
                       <span className="font-mono font-bold">
                         {cardCurrency} {Math.max(0, currentCardDebt - Number(amount)).toFixed(2)}
                       </span>
                     </div>
                   </div>
-
-                  {errorMessage && (
-                    <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-500 text-xs font-semibold flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>{errorMessage}</span>
-                    </div>
-                  )}
-
-                  <div className="flex gap-3 pt-2">
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={() => {
-                        paymentOperationIdRef.current = null;
-                        setStep("edit");
-                      }}
-                      className="flex-1 py-3 text-xs font-bold bg-muted hover:bg-border rounded-xl transition-colors disabled:opacity-50"
-                    >
-                      Back to Edit
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSubmitting || isOffline}
-                      onClick={handleConfirmPayment}
-                      className={cn(
-                        "flex-1 py-3 text-xs font-bold rounded-xl transition-all shadow-soft flex items-center justify-center gap-2",
-                        isOffline
-                          ? "bg-muted text-muted-foreground cursor-not-allowed opacity-60"
-                          : "bg-primary text-white hover:opacity-95 cursor-pointer disabled:opacity-50"
-                      )}
-                    >
-                      {isOffline ? (
-                        <span>Offline — Connect to Submit</span>
-                      ) : isSubmitting ? (
-                        <>
-                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          <span>Posting...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Check className="w-4 h-4" />
-                          <span>Confirm & Pay</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
                 </div>
               ) : (
                 /* Main Form View */
                 <div className="space-y-4">
-                  {/* 1. Credit Card Picker */}
-                  <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
-                      Select Credit Card
-                    </label>
-                    <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
-                      {creditCards.map((card) => {
-                        const isSelected = (card.id || card.name) === selectedCardId;
-                        const cardDebt =
-                          balancesData.balancesByName[card.name] < 0
-                            ? Math.abs(balancesData.balancesByName[card.name])
-                            : 0;
-                        const cCur = (card.currencyCode || currency).trim().toUpperCase();
-                        return (
-                          <button
-                            key={card.id || card.name}
-                            type="button"
-                            onClick={() => handleCardChange(card.id || card.name)}
-                            className={cn(
-                              "flex-1 min-w-[150px] p-3 rounded-2xl border text-left transition-all shrink-0",
-                              isSelected
-                                ? "border-primary bg-primary/5 shadow-soft"
-                                : "border-border/60 bg-muted/20 hover:border-border"
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-1 mb-1">
-                              <span className="text-xs font-bold text-foreground truncate block">
-                                {card.name}
-                              </span>
-                              {card.cardDetails?.cardLastFour && (
-                                <span className="text-[10px] font-mono text-muted-foreground">
-                                  ••{card.cardDetails.cardLastFour}
-                                </span>
-                              )}
-                            </div>
-                            <span
+                  {/* 1. Credit Card Picker (only if multiple cards) */}
+                  {creditCards.length > 1 && (
+                    <div>
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
+                        Credit Card
+                      </label>
+                      <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
+                        {creditCards.map((card) => {
+                          const isSelected = (card.id || card.name) === selectedCardId;
+                          const cardDebt =
+                            balancesData.balancesByName[card.name] < 0
+                              ? Math.abs(balancesData.balancesByName[card.name])
+                              : 0;
+                          const cCur = (card.currencyCode || currency).trim().toUpperCase();
+                          return (
+                            <button
+                              key={card.id || card.name}
+                              type="button"
+                              onClick={() => handleCardChange(card.id || card.name)}
                               className={cn(
-                                "text-xs font-black font-mono block",
-                                cardDebt > 0 ? "text-rose-500" : "text-emerald-500"
+                                "flex-1 min-w-[140px] p-3 rounded-2xl border text-left transition-all shrink-0",
+                                isSelected
+                                  ? "border-primary bg-primary/5 shadow-soft"
+                                  : "border-border/60 bg-muted/20 hover:border-border"
                               )}
                             >
-                              {cCur} {cardDebt.toFixed(2)} debt
-                            </span>
-                          </button>
-                        );
-                      })}
+                              <div className="flex items-center justify-between gap-1 mb-0.5">
+                                <span className="text-xs font-bold text-foreground truncate block">
+                                  {card.name}
+                                </span>
+                                {card.cardDetails?.cardLastFour && (
+                                  <span className="text-[10px] font-mono text-muted-foreground">
+                                    ••{card.cardDetails.cardLastFour}
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                className={cn(
+                                  "text-xs font-black font-mono block",
+                                  cardDebt > 0 ? "text-rose-500" : "text-emerald-500"
+                                )}
+                              >
+                                {cCur} {cardDebt.toFixed(2)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* 2. Card Status & Statement Overview Card */}
-                  <div className="p-4 bg-muted/20 rounded-2xl border border-border/60 space-y-3">
-                    <div className="flex items-center justify-between">
+                  {/* 2. Compact Statement & Outstanding Bar + Inline Statement Drawer */}
+                  <div className="p-3.5 bg-muted/20 rounded-2xl border border-border/60 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        <FileText className="w-4 h-4 text-primary" />
-                        Statement & Debt Status
+                        <FileText className="w-4 h-4 text-primary shrink-0" />
+                        <span>
+                          Outstanding:{" "}
+                          <span className="font-mono font-black">
+                            {cardCurrency} {currentCardDebt.toFixed(2)}
+                          </span>
+                        </span>
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowAddStatement(!showAddStatement)}
-                        className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1"
+                        className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 shrink-0"
                       >
                         <PlusCircle className="w-3.5 h-3.5" />
-                        {showAddStatement ? "Cancel" : "Record Statement"}
+                        <span>{showAddStatement ? "Cancel" : "Record Statement"}</span>
                       </button>
                     </div>
 
@@ -891,7 +810,7 @@ export default function CreditCardPaymentModal({
                         className="p-3.5 bg-card rounded-xl border border-border space-y-3"
                       >
                         <span className="text-xs font-bold text-foreground block">
-                          Record New Issued Statement
+                          Record Issued Statement
                         </span>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
@@ -923,7 +842,7 @@ export default function CreditCardPaymentModal({
                           </div>
                           <div>
                             <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                              Minimum Payment ({cardCurrency})
+                              Minimum Due ({cardCurrency})
                             </label>
                             <input
                               type="number"
@@ -964,200 +883,137 @@ export default function CreditCardPaymentModal({
                       </div>
                     )}
 
-                    {/* Contextual Status Badges & Descriptions */}
-                    {!activeStatement ? (
-                      /* State: No issued statement */
-                      <div className="p-3 bg-card rounded-xl border border-border/80 space-y-1">
-                        <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-                          <Info className="w-4 h-4 text-blue-500" />
-                          <span>No issued statement on file</span>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground pl-6">
-                          You can pay your current outstanding card balance directly without creating a fake statement.
-                        </p>
-                      </div>
-                    ) : activeStatement.isSettled || statementRemaining <= 0 ? (
-                      /* State: Statement fully paid */
-                      <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-1 text-emerald-600 dark:text-emerald-400">
-                        <div className="flex items-center justify-between text-xs font-bold">
+                    {/* Active statement summary (only shown when a statement exists) */}
+                    {activeStatement && (
+                      activeStatement.isSettled || statementRemaining <= 0 ? (
+                        <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-600 dark:text-emerald-400 flex items-center justify-between text-xs font-bold">
                           <span className="flex items-center gap-1.5">
-                            <CheckCircle2 className="w-4 h-4 shrink-0" />
-                            Statement Fully Paid
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Statement Settled</span>
                           </span>
-                          <span className="font-mono">{cardCurrency} 0.00 due</span>
-                        </div>
-                        {newerUnbilledPurchases > 0 ? (
-                          <p className="text-[11px] text-muted-foreground pl-5.5">
-                            Statement is settled, but you have{" "}
-                            <strong className="text-foreground">
-                              {cardCurrency} {newerUnbilledPurchases.toFixed(2)}
-                            </strong>{" "}
-                            in newer unbilled purchases made after statement closing.
-                          </p>
-                        ) : (
-                          <p className="text-[11px] text-muted-foreground pl-5.5">
-                            Card has zero outstanding debt.
-                          </p>
-                        )}
-                      </div>
-                    ) : isStatementOverdue ? (
-                      /* State: Statement overdue */
-                      <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl space-y-1 text-rose-500">
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="flex items-center gap-1.5">
-                            <AlertTriangle className="w-4 h-4 shrink-0" />
-                            Statement Overdue
-                          </span>
-                          <span className="font-mono">Due: {activeStatement.dueDate}</span>
-                        </div>
-                        <div className="flex justify-between text-[11px] pl-5.5 font-medium">
-                          <span>Remaining: {cardCurrency} {statementRemaining.toFixed(2)}</span>
-                          <span>Min Due: {cardCurrency} {minimumRemaining.toFixed(2)}</span>
-                        </div>
-                      </div>
-                    ) : (
-                      /* State: Statement partially paid or active */
-                      <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl space-y-1.5 text-amber-600 dark:text-amber-400">
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="flex items-center gap-1.5">
-                            <Clock className="w-4 h-4 shrink-0" />
-                            Statement Payment Due
-                          </span>
-                          <span className="font-mono">Due {activeStatement.dueDate}</span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1 text-[11px] pl-5.5 font-medium">
-                          <div>
-                            <span className="text-[10px] text-muted-foreground block">Closing</span>
-                            <span className="font-bold text-foreground">
-                              {cardCurrency} {activeStatement.closingBalance.toFixed(2)}
+                          {newerUnbilledPurchases > 0 && (
+                            <span className="text-[11px] font-mono">
+                              {cardCurrency} {newerUnbilledPurchases.toFixed(2)} unbilled
                             </span>
+                          )}
+                        </div>
+                      ) : isStatementOverdue ? (
+                        <div className="p-2.5 bg-rose-500/10 border border-rose-500/30 rounded-xl space-y-1 text-rose-500">
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span className="flex items-center gap-1.5">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Statement Overdue</span>
+                            </span>
+                            <span className="font-mono text-[11px]">Due {activeStatement.dueDate}</span>
                           </div>
-                          <div>
-                            <span className="text-[10px] text-muted-foreground block">Remaining</span>
-                            <span className="font-bold text-amber-500">
-                              {cardCurrency} {statementRemaining.toFixed(2)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[10px] text-muted-foreground block">Min Due</span>
-                            <span className="font-bold text-foreground">
-                              {cardCurrency} {minimumRemaining.toFixed(2)}
-                            </span>
+                          <div className="flex justify-between text-[11px] font-medium">
+                            <span>Remaining: {cardCurrency} {statementRemaining.toFixed(2)}</span>
+                            {minimumRemaining > 0 && (
+                              <span>Min: {cardCurrency} {minimumRemaining.toFixed(2)}</span>
+                            )}
                           </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl space-y-1 text-amber-600 dark:text-amber-400">
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span className="flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span>Statement Due</span>
+                            </span>
+                            <span className="font-mono text-[11px]">Due {activeStatement.dueDate}</span>
+                          </div>
+                          <div className="flex justify-between text-[11px] font-medium">
+                            <span>Remaining: {cardCurrency} {statementRemaining.toFixed(2)}</span>
+                            {minimumRemaining > 0 && (
+                              <span>Min: {cardCurrency} {minimumRemaining.toFixed(2)}</span>
+                            )}
+                          </div>
+                        </div>
+                      )
                     )}
-
-                    {/* Live Total Debt Summary */}
-                    <div className="flex justify-between items-center text-xs pt-1 px-1">
-                      <span className="text-muted-foreground">Current Card Total Outstanding:</span>
-                      <span className="font-black text-sm text-foreground font-mono">
-                        {cardCurrency} {currentCardDebt.toFixed(2)}
-                      </span>
-                    </div>
                   </div>
 
-                  {/* 3. The 4 Presets */}
+                  {/* 3. Smart Payment Presets */}
                   <div>
                     <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
-                      Payment Presets
+                      Amount Preset
                     </label>
                     <div className="grid grid-cols-2 gap-2">
-                      {/* Preset 1: Pay Remaining Statement */}
-                      <button
-                        type="button"
-                        disabled={!activeStatement || statementRemaining <= 0}
-                        onClick={() => handleSelectPreset("full_statement")}
-                        className={cn(
-                          "p-3 rounded-2xl border text-left transition-all relative overflow-hidden",
-                          preset === "full_statement"
-                            ? "border-primary bg-primary/10 shadow-sm"
-                            : "border-border/60 bg-muted/20 hover:border-border",
-                          (!activeStatement || statementRemaining <= 0) && "opacity-40 cursor-not-allowed"
-                        )}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold text-foreground">Remaining Statement</span>
-                          <span className="text-[10px] font-bold text-primary">#1</span>
-                        </div>
-                        <span className="text-xs font-black font-mono block text-foreground">
-                          {cardCurrency} {statementRemaining.toFixed(2)}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground block mt-0.5 truncate">
-                          Settle billing statement
-                        </span>
-                      </button>
+                      {hasUnpaidStatement && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreset("full_statement")}
+                          className={cn(
+                            "p-3 rounded-2xl border text-left transition-all",
+                            preset === "full_statement"
+                              ? "border-primary bg-primary/10 shadow-sm"
+                              : "border-border/60 bg-muted/20 hover:border-border"
+                          )}
+                        >
+                          <span className="text-xs font-bold text-foreground block">
+                            Remaining Statement
+                          </span>
+                          <span className="text-xs font-black font-mono block text-foreground mt-0.5">
+                            {cardCurrency} {statementRemaining.toFixed(2)}
+                          </span>
+                        </button>
+                      )}
 
-                      {/* Preset 2: Pay Minimum Due */}
-                      <button
-                        type="button"
-                        disabled={!activeStatement || minimumRemaining <= 0}
-                        onClick={() => handleSelectPreset("minimum_due")}
-                        className={cn(
-                          "p-3 rounded-2xl border text-left transition-all relative overflow-hidden",
-                          preset === "minimum_due"
-                            ? "border-primary bg-primary/10 shadow-sm"
-                            : "border-border/60 bg-muted/20 hover:border-border",
-                          (!activeStatement || minimumRemaining <= 0) && "opacity-40 cursor-not-allowed"
-                        )}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold text-foreground">Minimum Due</span>
-                          <span className="text-[10px] font-bold text-primary">#2</span>
-                        </div>
-                        <span className="text-xs font-black font-mono block text-foreground">
-                          {cardCurrency} {minimumRemaining.toFixed(2)}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground block mt-0.5 truncate">
-                          Avoid late penalties
-                        </span>
-                      </button>
+                      {hasUnpaidStatement && minimumRemaining > 0.005 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreset("minimum_due")}
+                          className={cn(
+                            "p-3 rounded-2xl border text-left transition-all",
+                            preset === "minimum_due"
+                              ? "border-primary bg-primary/10 shadow-sm"
+                              : "border-border/60 bg-muted/20 hover:border-border"
+                          )}
+                        >
+                          <span className="text-xs font-bold text-foreground block">
+                            Minimum Due
+                          </span>
+                          <span className="text-xs font-black font-mono block text-foreground mt-0.5">
+                            {cardCurrency} {minimumRemaining.toFixed(2)}
+                          </span>
+                        </button>
+                      )}
 
-                      {/* Preset 3: Custom Amount */}
-                      <button
-                        type="button"
-                        onClick={() => handleSelectPreset("custom")}
-                        className={cn(
-                          "p-3 rounded-2xl border text-left transition-all relative overflow-hidden",
-                          preset === "custom"
-                            ? "border-primary bg-primary/10 shadow-sm"
-                            : "border-border/60 bg-muted/20 hover:border-border"
-                        )}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold text-foreground">Custom / Partial</span>
-                          <span className="text-[10px] font-bold text-primary">#3</span>
-                        </div>
-                        <span className="text-xs font-black font-mono block text-foreground">
-                          Flexible
-                        </span>
-                        <span className="text-[10px] text-muted-foreground block mt-0.5 truncate">
-                          Enter any amount
-                        </span>
-                      </button>
-
-                      {/* Preset 4: Full Outstanding Debt */}
                       <button
                         type="button"
                         disabled={currentCardDebt <= 0}
                         onClick={() => handleSelectPreset("full_outstanding")}
                         className={cn(
-                          "p-3 rounded-2xl border text-left transition-all relative overflow-hidden",
+                          "p-3 rounded-2xl border text-left transition-all",
                           preset === "full_outstanding"
                             ? "border-primary bg-primary/10 shadow-sm"
                             : "border-border/60 bg-muted/20 hover:border-border",
                           currentCardDebt <= 0 && "opacity-40 cursor-not-allowed"
                         )}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold text-foreground">Full Outstanding</span>
-                          <span className="text-[10px] font-bold text-primary">#4</span>
-                        </div>
-                        <span className="text-xs font-black font-mono block text-foreground">
+                        <span className="text-xs font-bold text-foreground block">
+                          Full Outstanding
+                        </span>
+                        <span className="text-xs font-black font-mono block text-foreground mt-0.5">
                           {cardCurrency} {currentCardDebt.toFixed(2)}
                         </span>
-                        <span className="text-[10px] text-muted-foreground block mt-0.5 truncate">
-                          Zero out all card debt
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPreset("custom")}
+                        className={cn(
+                          "p-3 rounded-2xl border text-left transition-all",
+                          preset === "custom"
+                            ? "border-primary bg-primary/10 shadow-sm"
+                            : "border-border/60 bg-muted/20 hover:border-border"
+                        )}
+                      >
+                        <span className="text-xs font-bold text-foreground block">
+                          Custom Amount
+                        </span>
+                        <span className="text-xs font-bold text-muted-foreground block mt-0.5">
+                          Any amount
                         </span>
                       </button>
                     </div>
@@ -1171,7 +1027,7 @@ export default function CreditCardPaymentModal({
                       </label>
                       {preset === "minimum_due" && (
                         <span className="text-[10px] text-amber-500 font-semibold">
-                          Note: Minimum payment does not settle statement
+                          Does not settle full statement
                         </span>
                       )}
                     </div>
@@ -1207,7 +1063,7 @@ export default function CreditCardPaymentModal({
                           <span>No Outstanding Debt</span>
                         </div>
                         <p className="text-[11px] leading-relaxed">
-                          Credit card <strong>{currentCard.name}</strong> currently has no outstanding debt ({cardCurrency} 0.00). Repayments cannot be submitted for zero or positive credit balances.
+                          <strong>{currentCard.name}</strong> has {cardCurrency} 0.00 outstanding.
                         </p>
                       </div>
                     )}
@@ -1217,37 +1073,44 @@ export default function CreditCardPaymentModal({
                       <div className="mt-2.5 p-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl text-xs space-y-1 text-amber-700 dark:text-amber-400">
                         <div className="flex items-center gap-1.5 font-bold">
                           <AlertTriangle className="w-4 h-4 shrink-0" />
-                          <span>Unsupported Cross-Currency Repayment</span>
+                          <span>Currency Mismatch</span>
                         </div>
                         <p className="text-[11px] leading-relaxed">
-                          Cross-currency credit card repayment is not supported. The card uses <strong>{cardCurrency}</strong>, while <strong>{currentSource?.name}</strong> is in <strong>{sourceCurrency}</strong>. Please select a payment source account in <strong>{cardCurrency}</strong> to proceed.
+                          Card is in <strong>{cardCurrency}</strong> while <strong>{currentSource?.name}</strong> is in <strong>{sourceCurrency}</strong>. Select a {cardCurrency} source account.
                         </p>
                       </div>
                     )}
                   </div>
 
-                  {/* 5. Payment Source Account */}
+                  {/* 5. Payment Source Account (showing Spendable / Free balance) */}
                   <div>
                     <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
-                      Payment Source Account
+                      Pay From
                     </label>
                     <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
                       {liquidSources.map((acc) => {
                         const isSelected = (acc.id || acc.name) === sourceAccountId;
-                        const bal =
+                        const totalBal =
                           balancesData.balancesByName[acc.name] ??
                           (Number(acc.openingBalance) || 0);
+                        const accKey = acc.id || acc.name;
+                        const reserve =
+                          poolReservesMap.get(accKey) ||
+                          (acc.id ? poolReservesMap.get(acc.id) : undefined);
+                        const reservedCents = reserve?.totalReservedCents ?? 0;
+                        const spendableBal = (Math.round(totalBal * 100) - reservedCents) / 100;
+                        const reservedBal = reservedCents / 100;
                         const accCur = (acc.currencyCode || currency).trim().toUpperCase();
                         return (
                           <button
-                            key={acc.id || acc.name}
+                            key={accKey}
                             type="button"
                             onClick={() => {
-                              setSourceAccountId(acc.id || acc.name);
+                              setSourceAccountId(accKey);
                               setErrorMessage(null);
                             }}
                             className={cn(
-                              "flex-1 min-w-[130px] p-2.5 rounded-2xl border text-left transition-all shrink-0",
+                              "flex-1 min-w-[140px] p-2.5 rounded-2xl border text-left transition-all shrink-0",
                               isSelected
                                 ? "border-primary bg-primary/5 shadow-soft"
                                 : "border-border/60 bg-muted/20 hover:border-border"
@@ -1256,24 +1119,43 @@ export default function CreditCardPaymentModal({
                             <span className="text-xs font-bold text-foreground truncate block">
                               {acc.name}
                             </span>
-                            <span className="text-[10px] font-mono text-muted-foreground block mt-0.5">
-                              {accCur} {bal.toFixed(2)} avail
+                            <span
+                              className={cn(
+                                "text-[10px] font-mono font-semibold block mt-0.5",
+                                spendableBal < 0 ? "text-rose-500" : "text-muted-foreground"
+                              )}
+                            >
+                              {accCur} {spendableBal.toFixed(2)} free
                             </span>
+                            {reservedBal > 0 && (
+                              <span className="text-[9px] font-mono text-amber-600 dark:text-amber-400 block">
+                                {accCur} {reservedBal.toFixed(2)} pool reserved
+                              </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
 
-                    {/* Insufficient Source Balance Warning (Non-blocking) */}
-                    {!isCurrencyMismatch && Number(amount) > sourceBalance && sourceBalance > 0 && (
+                    {/* Non-blocking Source Balance Warnings */}
+                    {!isCurrencyMismatch && Number(amount) > sourceBalance && sourceBalance > 0 ? (
                       <div className="mt-2 p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-600 dark:text-amber-400 text-xs flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 shrink-0" />
                         <span>
-                          Source balance appears insufficient ({sourceCurrency} {sourceBalance.toFixed(2)} available).
-                          You may still proceed if your account has external funds.
+                          Exceeds {currentSource?.name} balance ({sourceCurrency} {sourceBalance.toFixed(2)}).
                         </span>
                       </div>
-                    )}
+                    ) : !isCurrencyMismatch &&
+                      !initialPrefill?.sourceAccountId &&
+                      sourceReserved > 0 &&
+                      Number(amount) > sourceSpendable ? (
+                      <div className="mt-2 p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-600 dark:text-amber-400 text-xs flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>
+                          Uses Shared Pool reserved funds ({sourceCurrency} {sourceSpendable.toFixed(2)} free).
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
 
                   {/* 6. Payment Date & Optional Note */}
@@ -1286,11 +1168,11 @@ export default function CreditCardPaymentModal({
                     </div>
                     <div>
                       <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
-                        Optional Note
+                        Note (Optional)
                       </label>
                       <input
                         type="text"
-                        placeholder="e.g. October partial payment"
+                        placeholder="e.g. Monthly settlement"
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
                         className="w-full bg-muted/30 border border-border/80 px-3 py-2.5 rounded-2xl text-xs font-semibold outline-none text-foreground"
@@ -1306,49 +1188,111 @@ export default function CreditCardPaymentModal({
                     >
                       <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
                       <span>
-                        You are currently offline. Credit card repayments require an active connection to ensure statement settlements and ledger balances settle atomically. All your entered details are preserved.
+                        Offline mode: an active connection is required to submit repayments.
                       </span>
                     </div>
                   )}
+                </div>
+              )}
+            </div>
 
-                  {/* Error Banner */}
-                  {errorMessage && (
-                    <div role="alert" className="p-3.5 bg-rose-500/10 border border-rose-500/20 rounded-2xl text-rose-500 text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>{errorMessage}</span>
-                    </div>
-                  )}
+            {/* Sticky Bottom Footer */}
+            {creditCards.length > 0 && (
+              <div className="shrink-0 border-t border-border/40 bg-card px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 space-y-2.5">
+                {errorMessage && step !== "success" && (
+                  <div
+                    role="alert"
+                    className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-500 text-xs font-semibold flex items-center gap-2"
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
 
-                  {/* Action Button: Review Payment */}
-                  <div className="pt-2">
+                {step === "success" ? (
+                  <div className="flex gap-3">
                     <button
                       type="button"
-                      disabled={isOffline || isCurrencyMismatch || currentCardDebt <= 0}
-                      onClick={handleProceedToReview}
+                      onClick={handleResetForm}
+                      className="flex-1 py-3 text-xs font-bold bg-muted hover:bg-border rounded-xl transition-colors"
+                    >
+                      Another Payment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="flex-1 py-3 text-xs font-bold text-white bg-primary rounded-xl transition-all shadow-soft"
+                    >
+                      Done
+                    </button>
+                  </div>
+                ) : step === "review" ? (
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => {
+                        paymentOperationIdRef.current = null;
+                        setStep("edit");
+                      }}
+                      className="flex-1 py-3.5 text-xs font-bold bg-muted hover:bg-border rounded-2xl transition-colors disabled:opacity-50"
+                    >
+                      Back to Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting || isOffline}
+                      onClick={handleConfirmPayment}
                       className={cn(
-                        "w-full py-3.5 rounded-2xl font-bold text-sm shadow-soft transition-all flex items-center justify-center gap-2",
-                        isOffline || isCurrencyMismatch || currentCardDebt <= 0
+                        "flex-1 py-3.5 text-xs font-bold rounded-2xl transition-all shadow-soft flex items-center justify-center gap-2",
+                        isOffline
                           ? "bg-muted text-muted-foreground cursor-not-allowed opacity-60"
-                          : "bg-primary text-white hover:opacity-95 cursor-pointer"
+                          : "bg-primary text-white hover:opacity-95 cursor-pointer disabled:opacity-50"
                       )}
                     >
                       {isOffline ? (
-                        <span>Offline — Connect to Submit</span>
-                      ) : currentCardDebt <= 0 ? (
-                        <span>No Outstanding Debt</span>
-                      ) : isCurrencyMismatch ? (
-                        <span>Select {cardCurrency} Payment Source</span>
+                        <span>Offline — Connect</span>
+                      ) : isSubmitting ? (
+                        <>
+                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                          <span>Posting...</span>
+                        </>
                       ) : (
                         <>
-                          <span>Review Payment</span>
-                          <ArrowRight className="w-4 h-4" />
+                          <Check className="w-4 h-4" />
+                          <span>Confirm & Pay</span>
                         </>
                       )}
                     </button>
                   </div>
-                </div>
-              )}
-            </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isOffline || isCurrencyMismatch || currentCardDebt <= 0}
+                    onClick={handleProceedToReview}
+                    className={cn(
+                      "w-full py-3.5 rounded-2xl font-bold text-sm shadow-soft transition-all flex items-center justify-center gap-2",
+                      isOffline || isCurrencyMismatch || currentCardDebt <= 0
+                        ? "bg-muted text-muted-foreground cursor-not-allowed opacity-60"
+                        : "bg-primary text-white hover:opacity-95 cursor-pointer"
+                    )}
+                  >
+                    {isOffline ? (
+                      <span>Offline — Connect to Submit</span>
+                    ) : currentCardDebt <= 0 ? (
+                      <span>No Outstanding Debt</span>
+                    ) : isCurrencyMismatch ? (
+                      <span>Select {cardCurrency} Payment Source</span>
+                    ) : (
+                      <>
+                        <span>Review Payment</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
           </motion.div>
         </div>
       )}

@@ -552,8 +552,8 @@ export default function StatementImportPage() {
               <div
                 key={item.id}
                 className={`p-3.5 rounded-2xl border transition-all space-y-2.5 ${item.selected
-                    ? "bg-muted/40 border-border/60"
-                    : "bg-muted/10 border-border/20 opacity-60"
+                  ? "bg-muted/40 border-border/60"
+                  : "bg-muted/10 border-border/20 opacity-60"
                   }`}
               >
                 <div className="flex items-center justify-between gap-3">

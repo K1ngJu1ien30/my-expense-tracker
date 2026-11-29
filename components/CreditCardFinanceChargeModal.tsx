@@ -146,13 +146,13 @@ export default function CreditCardFinanceChargeModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="bg-card w-full max-w-lg rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90dvh]"
       >
         {/* Header */}
         <div className="p-6 border-b border-border/50 flex items-center justify-between bg-muted/20">
@@ -183,7 +183,7 @@ export default function CreditCardFinanceChargeModal({
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto hide-scrollbar">
+        <form onSubmit={handleSubmit} className="p-6 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-6 space-y-4 overflow-y-auto hide-scrollbar">
           {formError && (
             <div role="alert" className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-2xl flex items-center gap-2 text-rose-500 text-xs font-semibold animate-in fade-in slide-in-from-top-1 duration-200">
               <AlertCircle className="w-4 h-4 shrink-0" />
