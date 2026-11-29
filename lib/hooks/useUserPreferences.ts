@@ -66,6 +66,13 @@ export function useUserPreferences(session: Session | null) {
 
   const [isVaultEnabled, setIsVaultEnabledRaw] = useState(false);
   const [isClaimsEnabled, setIsClaimsEnabledRaw] = useState(false);
+  const [isSharedPoolsEnabled, setIsSharedPoolsEnabledRaw] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("shared_pools_enabled");
+      if (saved !== null) return saved !== "false";
+    }
+    return true;
+  });
 
   // ─── Easter-egg flags ───────────────────────────────────────────────────
   const [enableTimeBasedGreeting, setEnableTimeBasedGreetingRaw] = useState(true);
@@ -207,6 +214,18 @@ export function useUserPreferences(session: Session | null) {
     [persist]
   );
 
+  const toggleSharedPools = useCallback(
+    async (val: boolean) => {
+      setIsSharedPoolsEnabledRaw(val);
+      try {
+        localStorage.setItem(getScopedKey("shared_pools_enabled"), String(val));
+        localStorage.setItem("shared_pools_enabled", String(val));
+      } catch {}
+      await persist({ shared_pools_enabled: val });
+    },
+    [getScopedKey, persist]
+  );
+
   const toggleTimeBasedGreeting = useCallback(
     async (val: boolean) => {
       setEnableTimeBasedGreetingRaw(val);
@@ -232,6 +251,12 @@ export function useUserPreferences(session: Session | null) {
       const scope = (base: string) => (explicitUserId ? `${base}_${explicitUserId}` : getScopedKey(base));
       if (!meta) {
         setUserNameRaw(email?.split("@")[0] || "User");
+        if (typeof window !== "undefined") {
+          const savedPools = localStorage.getItem(scope("shared_pools_enabled")) ?? localStorage.getItem("shared_pools_enabled");
+          setIsSharedPoolsEnabledRaw(savedPools !== null ? savedPools !== "false" : true);
+        } else {
+          setIsSharedPoolsEnabledRaw(true);
+        }
         return;
       }
 
@@ -277,6 +302,19 @@ export function useUserPreferences(session: Session | null) {
       setIsBiometricEnabledRaw(meta.biometric_enabled === true);
       setIsVaultEnabledRaw(meta.vault_enabled === true);
       setIsClaimsEnabledRaw(meta.claims_enabled === true);
+      if (meta.shared_pools_enabled !== undefined) {
+        const val = meta.shared_pools_enabled !== false;
+        setIsSharedPoolsEnabledRaw(val);
+        try {
+          localStorage.setItem(scope("shared_pools_enabled"), String(val));
+          localStorage.setItem("shared_pools_enabled", String(val));
+        } catch {}
+      } else if (typeof window !== "undefined") {
+        const savedPools = localStorage.getItem(scope("shared_pools_enabled")) ?? localStorage.getItem("shared_pools_enabled");
+        setIsSharedPoolsEnabledRaw(savedPools !== null ? savedPools !== "false" : true);
+      } else {
+        setIsSharedPoolsEnabledRaw(true);
+      }
       setEnableTimeBasedGreetingRaw(
         meta.enable_time_based_greeting === false ? false : true
       );
@@ -294,6 +332,7 @@ export function useUserPreferences(session: Session | null) {
       localStorage.removeItem("include_savings");
       localStorage.removeItem("pref_currency");
       localStorage.removeItem("pref_accent_color");
+      localStorage.removeItem("shared_pools_enabled");
     } catch {}
     setIncludeSavingsRaw(true);
     setEnableFoodBudgetRaw(false);
@@ -304,6 +343,7 @@ export function useUserPreferences(session: Session | null) {
     setIsBiometricEnabledRaw(false);
     setIsVaultEnabledRaw(false);
     setIsClaimsEnabledRaw(false);
+    setIsSharedPoolsEnabledRaw(true);
     setEnableTimeBasedGreetingRaw(true);
     setEnableFridayThe13thRaw(false);
   }, []);
@@ -337,6 +377,8 @@ export function useUserPreferences(session: Session | null) {
     toggleVault,
     isClaimsEnabled,
     toggleClaims,
+    isSharedPoolsEnabled,
+    toggleSharedPools,
     // Easter-egg flags
     enableTimeBasedGreeting,
     toggleTimeBasedGreeting,

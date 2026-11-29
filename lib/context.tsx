@@ -171,6 +171,8 @@ type AppContextType = {
   toggleVault: (val: boolean) => void;
   isClaimsEnabled: boolean;
   toggleClaims: (val: boolean) => void;
+  isSharedPoolsEnabled: boolean;
+  toggleSharedPools: (val: boolean) => void;
   activeAssetId: string | null;
   setActiveAssetId: (id: string | null) => void;
   showTransactionModal: boolean;
@@ -325,6 +327,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isBiometricEnabled, toggleBiometric,
     isVaultEnabled, toggleVault,
     isClaimsEnabled, toggleClaims,
+    isSharedPoolsEnabled, toggleSharedPools,
     enableTimeBasedGreeting, toggleTimeBasedGreeting,
     enableFridayThe13th, toggleFridayThe13th,
   } = prefs;
@@ -504,6 +507,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshPaymentsDataRef = React.useRef<(() => Promise<void>) | null>(null);
   const refreshSharedPoolsDataRef = React.useRef<(() => Promise<void>) | null>(null);
   const reloadCashbackDataRef = React.useRef<(() => Promise<void>) | null>(null);
+  const isSharedPoolsEnabledRef = React.useRef(isSharedPoolsEnabled);
+  useEffect(() => {
+    isSharedPoolsEnabledRef.current = isSharedPoolsEnabled;
+  }, [isSharedPoolsEnabled]);
 
   // ─── Planning state (goals + plannerItems + their CRUD) ─────────────────
   const {
@@ -589,13 +596,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localTxTracker,
     onOnlineReconnect: () => {
       void refreshPaymentsDataRef.current?.();
-      void refreshSharedPoolsDataRef.current?.();
+      if (isSharedPoolsEnabledRef.current) {
+        void refreshSharedPoolsDataRef.current?.();
+      }
       void reloadCashbackDataRef.current?.();
     },
     onRefreshSecondary: async () => {
       await Promise.allSettled([
         refreshPaymentsDataRef.current?.(),
-        refreshSharedPoolsDataRef.current?.(),
+        isSharedPoolsEnabledRef.current ? refreshSharedPoolsDataRef.current?.() : Promise.resolve(),
         reloadCashbackDataRef.current?.(),
       ]);
     },
@@ -696,6 +705,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshSharedPoolsData,
   } = useSharedPools({
     session,
+    enabled: isSharedPoolsEnabled,
     isOfflineRef,
     localTxTracker,
     accountObjects,
@@ -1029,6 +1039,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       assets, addAsset, updateAsset, deleteAsset,
       isVaultEnabled, toggleVault,
       isClaimsEnabled, toggleClaims,
+      isSharedPoolsEnabled, toggleSharedPools,
       enableTimeBasedGreeting, toggleTimeBasedGreeting,
       enableFridayThe13th, toggleFridayThe13th,
       setActiveAssetId,
@@ -1071,6 +1082,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       assets, addAsset, updateAsset, deleteAsset,
       isVaultEnabled, toggleVault,
       isClaimsEnabled, toggleClaims,
+      isSharedPoolsEnabled, toggleSharedPools,
       enableTimeBasedGreeting, toggleTimeBasedGreeting,
       enableFridayThe13th, toggleFridayThe13th,
       setActiveAssetId,

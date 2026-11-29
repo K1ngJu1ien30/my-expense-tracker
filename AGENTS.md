@@ -14,12 +14,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **Android Debug APK**: `cd android && ./gradlew assembleDebug` (Windows: `.\gradlew.bat assembleDebug`). Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## 2. Read-Only-First Database Safety & Migration Rules
-- **Current Release Baseline**: `v4.0.0` (latest migration: `017_shared_pools.sql`; consolidated schema: `supabase/schema.sql`).
+- **Current Release Baseline**: `v4.1.0` (latest migration: `018_fix_rpc_search_path_and_sync_triggers.sql`; consolidated schema: `supabase/schema.sql`).
 - **No Automatic DB Mutations**: Never execute production database DDL or DML without explicit user approval.
 - **Manual Dashboard Execution**: Supabase production migrations are executed manually by the user via Supabase Dashboard SQL Editor, not via Supabase CLI. Do not run destructive CLI migration resets.
-- **Security Definer Functions**: Always revoke `PUBLIC` and `anon` execute privileges on sensitive RPCs (`REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon;`) and grant only to `authenticated, service_role`. Always specify `SET search_path = public, auth`.
+- **Security Definer Functions**: Always revoke `PUBLIC` and `anon` execute privileges on sensitive RPCs (`REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon;`) and grant only to `authenticated, service_role`. Always specify `SET search_path = public, auth, extensions`, prefer built-in `gen_random_uuid()` over `uuid_generate_v4()` inside function bodies, and end RPC/DDL migrations with `NOTIFY pgrst, 'reload schema';`.
+- **Transactions `updated_at` Sync Trigger**: `public.transactions.updated_at` must remain `NOT NULL DEFAULT NOW()` with a `BEFORE INSERT OR UPDATE` trigger (`trg_transactions_set_updated_at` via `public.set_transactions_updated_at()`) so RPC-created and direct ledger writes always populate server-side `updated_at` for cross-device delta sync.
 - **Reversibility**: Every migration must be accompanied by a safe rollback script and pre-flight dependency check.
-- **Shared Pools Schema (Migration `017`)**: Manages `shared_pools`, `shared_pool_members`, `shared_pool_cycles`, and `shared_pool_operations` with strict RLS (`auth.uid() = user_id`), composite `ON DELETE RESTRICT` foreign keys to `user_accounts`, non-negative reserve `CHECK` constraints, and additive `transactions.pool_id` / `transactions.pool_entry_type` columns.
+- **Shared Pools Schema (Migration `017`) & Module Toggle**: Manages `shared_pools`, `shared_pool_members`, `shared_pool_cycles`, and `shared_pool_operations` with strict RLS (`auth.uid() = user_id`), composite `ON DELETE RESTRICT` foreign keys to `user_accounts`, non-negative reserve `CHECK` constraints, and additive `transactions.pool_id` / `transactions.pool_entry_type` columns. Module visibility and client/background queries are gated by `isSharedPoolsEnabled` / `toggleSharedPools` (`localStorage` + `user_metadata.shared_pools_enabled`, defaulting to `true`) without ever deleting stored pool rows when toggled off.
 
 ## 3. Financial Data Integrity
 - **Integer Cents**: All monetary values in storage and state must use integer cents (`Math.round(amount * 100)`) to eliminate floating-point drift.

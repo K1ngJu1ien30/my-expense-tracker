@@ -31,6 +31,7 @@ import {
 
 export type SharedPoolsDeps = {
   session: Session | null;
+  enabled?: boolean;
   isOfflineRef: MutableRefObject<boolean>;
   localTxTracker?: LocalTxTracker;
   accountObjects: Account[];
@@ -114,6 +115,7 @@ const isMissingRpcError = (code?: string) =>
 export function useSharedPools(deps: SharedPoolsDeps) {
   const {
     session,
+    enabled = true,
     isOfflineRef,
     localTxTracker,
     accountObjects,
@@ -231,6 +233,11 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       return;
     }
 
+    if (!enabled) {
+      setIsLoading(false);
+      return;
+    }
+
     if (inFlightLoadRef.current && inFlightLoadRef.current.userId === userId) {
       return inFlightLoadRef.current.promise;
     }
@@ -341,7 +348,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
     });
     inFlightLoadRef.current = { userId, promise };
     return promise;
-  }, [userId, isOfflineRef, poolsKey, membersKey, cyclesKey]);
+  }, [userId, enabled, isOfflineRef, poolsKey, membersKey, cyclesKey]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadData());

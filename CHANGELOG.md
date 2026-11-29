@@ -6,6 +6,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [4.1.0] - 2026-11-29
+
+A reliability and polish release hardening cross-device delta sync, PostgreSQL RPC `search_path` / trigger integrity, mobile Shared Pools modal ergonomics, safe account type editing, and module customization.
+
+### Added
+- **Toggleable Shared Pools Module (`Profile → Modules`)**:
+  - Added `isSharedPoolsEnabled` / `toggleSharedPools` in `useUserPreferences` (defaulting to `true` for seamless upgrades, persisted in `localStorage` and Supabase `user_metadata.shared_pools_enabled`).
+  - Turning Shared Pools off hides its entry in **Hub**, skips unnecessary Shared Pools queries (`useSharedPools` and background syncs) without deleting any database rows, and displays a clean disabled-module notice with a quick link to **Profile → Modules** if `/hub/shared-pools` is opened directly.
+- **Safe Account Type Editing (`components/profile/ManageAccountsModal.tsx`, `lib/hooks/useAccountsState.ts`)**:
+  - Updated the inline pencil edit UI in **Profile → Manage Accounts** to allow changing an account's `kind` between non-credit-card types (`bank`, `savings`, `ewallet`, `cash`, `investment`) alongside renaming.
+  - Locked `credit_card` accounts from arbitrary type conversion (displaying `Credit Card · Type locked`) and prevented switching an active Shared Pool holding account to `investment`.
+- **Mobile Pull-to-Refresh (`components/AppLayout.tsx`, `lib/context.tsx`)**:
+  - Added an isolated `PullToRefreshController` on the main scroll container to trigger `refreshAllData()` across transactions, accounts, statements, payments, cashback, and enabled modules.
+- **Migration 018 (`supabase/migrations/018_fix_rpc_search_path_and_sync_triggers.sql`)**:
+  - Ensured `public.transactions.updated_at` has `DEFAULT NOW()`, `NOT NULL`, deterministic `NOW()` backfill for any `NULL` rows, and a `BEFORE INSERT OR UPDATE` trigger (`trg_transactions_set_updated_at`) so RPC-created rows always receive a server-stamped `updated_at`.
+  - Updated `SET search_path = public, auth, extensions` across all `SECURITY DEFINER` RPCs and replaced `uuid_generate_v4()` calls with built-in `gen_random_uuid()` in `record_credit_card_repayment`, `post_credit_card_cashback`, and `log_shared_pool_cycle`, ending with `NOTIFY pgrst, 'reload schema';`.
+
+### Changed
+- **Release & Android Packaging**:
+  - Bumped application version to `4.1.0` (`package.json`, `package-lock.json`, Profile footer) and Android `versionName = "4.1.0"` / `versionCode = 40001` in `android/app/build.gradle` for clean upgrades over `4.0.0`.
+- **Honest RPC Error Reporting (`lib/hooks/useCreditCardPayments.ts`, `lib/hooks/useCashbackRewards.ts`)**:
+  - Narrowed the missing-migration prompt (`009_credit_card_payment_integrity.sql` / `011_cashback_persistence_and_integrity.sql`) strictly to `PGRST202` or explicit missing-function errors for the target RPC, and surfaced the real `[error.code] error.message` for all other Supabase errors.
+
+### Fixed
+- **Cross-Device Delta Sync Missing RPC Transactions (PC → Android) (`lib/hooks/useSyncState.ts`, `lib/transactionPagination.ts`)**:
+  - Advanced the delta sync cursor monotonically using server-returned `updated_at` timestamps (`pickLatestIso`) with a 10-second safety overlap window (`DELTA_SYNC_OVERLAP_MS = 10_000`, deduplicated by `id`), and fell back to full keyset pagination when local cache is empty.
+  - Triggered full delta sync on cold start, `visibilitychange`, Capacitor `appStateChange` resume, and network reconnect, and wired `onRefreshSecondary` so `credit_card_payments`, `credit_card_statements`, `credit_card_payment_allocations`, `credit_card_cashback_records`, `user_accounts`, and `shared_pools` stay synchronized without flashing empty state.
+- **Mobile "New Shared Pool" Modal Blocked by `BottomNav` (`app/hub/shared-pools/page.tsx`)**:
+  - Raised modal z-index from `z-50` to `z-[100]` (above `BottomNav` at `z-50`) and refactored the modal into a `max-h-[90dvh]` flex column with a scrollable body and safe-area sticky footer (`pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]`) so the Create/Save button is always visible and tappable on phones.
+
+---
+
 ## [4.0.0] - 2026-11-29
 
 A major milestone release introducing **Prepaid Shared Subscription Pools** with strict reserve isolation and atomic database accounting, alongside a ground-up redesign of the **Credit Cards Hub** and **Pay Credit Card** workflow.

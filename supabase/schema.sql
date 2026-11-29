@@ -1,5 +1,5 @@
 -- ============================================================================
--- Supabase Consolidated Schema — Expense Tracker Pro v4.0.0
+-- Supabase Consolidated Schema — Expense Tracker Pro v4.1.0
 -- Complete, Idempotent Database Schema with Strict RLS Boundaries
 -- ============================================================================
 
@@ -103,6 +103,24 @@ CREATE INDEX IF NOT EXISTS idx_transactions_account_id ON transactions (account_
 CREATE INDEX IF NOT EXISTS idx_transactions_to_account_id ON transactions (to_account_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_transactions_user_created ON transactions (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_transactions_user_pool ON transactions (user_id, pool_id) WHERE pool_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_transactions_user_updated_at ON transactions (user_id, updated_at DESC);
+
+CREATE OR REPLACE FUNCTION public.set_transactions_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+    NEW.updated_at := NOW();
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_transactions_set_updated_at ON public.transactions;
+CREATE TRIGGER trg_transactions_set_updated_at
+    BEFORE INSERT OR UPDATE ON public.transactions
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_transactions_updated_at();
 
 -- ----------------------------------------------------------------------------
 -- 4. Credit Card Details & Extended Metadata
@@ -556,7 +574,7 @@ CREATE OR REPLACE FUNCTION check_account_dependencies(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -643,7 +661,7 @@ CREATE OR REPLACE FUNCTION delete_user_account(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -701,7 +719,7 @@ CREATE OR REPLACE FUNCTION record_credit_card_repayment(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -824,7 +842,7 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    v_tx_id := uuid_generate_v4();
+    v_tx_id := gen_random_uuid();
 
     INSERT INTO transactions (
         id,
@@ -997,7 +1015,7 @@ CREATE OR REPLACE FUNCTION post_credit_card_cashback(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1088,7 +1106,7 @@ BEGIN
         v_tx_note := COALESCE(p_note, 'Cashback deposit from ' || v_card_name);
     END IF;
 
-    v_transaction_id := uuid_generate_v4();
+    v_transaction_id := gen_random_uuid();
 
     INSERT INTO transactions (
         id,
@@ -1203,7 +1221,7 @@ CREATE OR REPLACE FUNCTION record_pool_member_payment(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1357,7 +1375,7 @@ CREATE OR REPLACE FUNCTION record_pool_self_prefund(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1505,7 +1523,7 @@ CREATE OR REPLACE FUNCTION log_shared_pool_cycle(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1634,7 +1652,7 @@ BEGIN
     v_custom_note := NULLIF(TRIM(p_note), '');
 
     IF v_actual_user_cents > 0 THEN
-        v_personal_tx_id := uuid_generate_v4();
+        v_personal_tx_id := gen_random_uuid();
         INSERT INTO transactions (
             id, user_id, type, amount, category, account, account_id, date, note, status,
             exclude_from_velocity, credit_card_tx_type, pool_id, pool_entry_type, created_at
@@ -1649,7 +1667,7 @@ BEGIN
     END IF;
 
     IF v_friends_deduct_cents > 0 THEN
-        v_drawdown_tx_id := uuid_generate_v4();
+        v_drawdown_tx_id := gen_random_uuid();
         INSERT INTO transactions (
             id, user_id, type, amount, category, account, account_id, date, note, status,
             exclude_from_velocity, credit_card_tx_type, pool_id, pool_entry_type, created_at
@@ -1694,7 +1712,7 @@ CREATE OR REPLACE FUNCTION undo_last_shared_pool_cycle(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1820,7 +1838,7 @@ CREATE OR REPLACE FUNCTION update_shared_pool_cost(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1877,7 +1895,7 @@ CREATE OR REPLACE FUNCTION delete_shared_pool(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1921,7 +1939,7 @@ CREATE OR REPLACE FUNCTION clear_all_user_ledger_data()
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_user_id UUID;
@@ -1965,4 +1983,6 @@ GRANT EXECUTE ON FUNCTION delete_shared_pool(UUID) TO authenticated, service_rol
 
 REVOKE ALL ON FUNCTION clear_all_user_ledger_data() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION clear_all_user_ledger_data() TO authenticated, service_role;
+
+NOTIFY pgrst, 'reload schema';
 

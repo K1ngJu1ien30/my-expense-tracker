@@ -1,4 +1,4 @@
-# Expense Tracker Pro — User Manual (v4.0.0)
+# Expense Tracker Pro — User Manual (v4.1.0)
 
 Welcome to **Expense Tracker Pro**. This user manual provides complete documentation of the application's interface, accounting principles, navigation workflows, and financial features.
 
@@ -45,14 +45,22 @@ The application interface is anchored by a persistent, touch-friendly bottom doc
 
 Expense Tracker Pro maintains strict double-entry accounting integrity across all accounts, separating liquid cash assets from credit liabilities.
 
-### The 5 Account Kinds
+### The 6 Account Kinds
 
 When creating or editing an account in **Profile → Manage Accounts**, you designate its kind:
 - 🏦 **Bank (`bank`)**: Daily operating bank accounts, checking accounts, and salary deposit accounts.
 - 💵 **Cash (`cash`)**: Physical cash in your wallet, purse, or emergency cash box.
-- 📱 **E-Wallet (`e_wallet`)**: Digital prepaid stored-value wallets (e.g. Touch 'n Go eWallet, GrabPay, Boost, Apple Cash).
+- 📱 **E-Wallet (`ewallet`)**: Digital prepaid stored-value wallets (e.g. Touch 'n Go eWallet, GrabPay, Boost, Apple Cash).
 - 🐷 **Savings (`savings`)**: High-yield savings accounts, fixed deposits, or emergency funds.
+- 📈 **Investment (`investment`)**: Brokerage, robo-advisor, or long-term investment accounts included in **Net Financial Position**.
 - 💳 **Credit Card (`credit_card`)**: Revolving credit cards treated strictly as financial liabilities.
+
+### Editing Account Name & Type (`Manage Accounts`)
+
+To rename an account or update its classification in **Profile → Manage Accounts**:
+1. Tap the **pencil icon** next to the account row.
+2. Edit the account name and, for non-credit-card accounts, choose between **Bank**, **Savings**, **E-Wallet**, **Cash**, and **Investment** (note: active Shared Pool holding accounts cannot be switched to **Investment** while the pool is active).
+3. **Credit Card Type Lock**: Accounts created as **Credit Card (`credit_card`)** keep their type locked (`Credit Card · Type locked`) so issued statements, repayment allocations, and liability math remain intact.
 
 ### Key Financial Terminology
 
@@ -318,6 +326,13 @@ If you logged a cycle by mistake or on the wrong date:
 - **Ledger Lock Protection**: Transactions linked to a Shared Pool (`pool_id`) are locked against out-of-band amount, account, type, or delete modifications in **History** and **TransactionModal** — you can still edit notes or categories, while financial reversals must go through **Hub → Shared Pools**.
 - **Safe Account Deletion**: Accounts linked to active pools or holding residual pool reserves cannot be deleted until the pool is completed/cleared.
 
+### I. Enabling or Disabling Shared Pools (`Profile → Modules`)
+
+Shared Pools is enabled by default so all pools and reserves remain immediately accessible:
+- To hide the module, go to **Profile → Modules** and toggle **Shared Pools** off.
+- When disabled, Shared Pools is hidden from **Hub**, background Shared Pool queries are skipped to keep syncs lean, and all existing pools, members, cycles, and historical transactions remain safely preserved in your database.
+- Opening `/hub/shared-pools` directly while disabled shows a clean notice with a quick shortcut back to **Profile → Modules** to re-enable it anytime.
+
 ---
 
 ## 9. Spending Velocity & Monthly Analytics
@@ -345,7 +360,7 @@ On days 1 through 7 of every month, a dismissible banner appears on Home offerin
 
 Expense Tracker Pro was engineered from the ground up for high reliability in low-connectivity environments (such as underground MRT transit or flight travel):
 
-1. **Instant Local-First Startup**: On launch, Expense Tracker Pro loads your cached balances, accounts, and transaction history immediately from device IndexedDB storage so you can start browsing or logging expenses right away while fresh cloud data syncs silently in the background.
+1. **Instant Local-First Startup & Cross-Device Delta Sync**: On launch, foreground resume, or pull-to-refresh, Expense Tracker Pro paints your cached balances, accounts, and transaction history immediately from device IndexedDB storage and runs incremental delta sync (using server `updated_at` watermarks with a 10-second overlap window) alongside card statement/repayment and pool refreshes so entries logged on another device (such as credit card repayments or Shared Pool cycles) appear cleanly.
 2. **Durable Mutation Queues**:
    - If the network is unavailable, transactions are enqueued to `offline_tx_queue`.
    - Failed credit card statement creations are safely captured in `offline_statement_queue`.

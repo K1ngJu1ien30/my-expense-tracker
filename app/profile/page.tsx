@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, Tags, Moon, ChevronRight, Edit2, Check, CircleDollarSign, ShieldAlert, Palette, Database, LogOut, Lock, Wallet, PiggyBank, UtensilsCrossed, TrendingUp, Fingerprint, Package, CreditCard, FileSpreadsheet, Upload } from "lucide-react";
+import { Trash2, Tags, Moon, ChevronRight, Edit2, Check, CircleDollarSign, ShieldAlert, Palette, Database, LogOut, Lock, Wallet, PiggyBank, UtensilsCrossed, TrendingUp, Fingerprint, Package, CreditCard, FileSpreadsheet, Upload, Users } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { useAppData } from "@/lib/context";
@@ -66,6 +66,7 @@ export default function ProfilePage() {
     isVaultEnabled, toggleVault,
     isPinEnabled, togglePin, isBiometricEnabled, toggleBiometric,
     isClaimsEnabled, toggleClaims,
+    isSharedPoolsEnabled, toggleSharedPools,
     enableTimeBasedGreeting, toggleTimeBasedGreeting,
     enableFridayThe13th, toggleFridayThe13th,
     session
@@ -510,7 +511,7 @@ export default function ProfilePage() {
 
 
       {/* Modules */}
-      <div>
+      <div id="modules-section">
         <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 px-2">Modules</h3>
         <div className="bg-card rounded-3xl shadow-soft border border-border/40 overflow-hidden relative">
 
@@ -592,7 +593,7 @@ export default function ProfilePage() {
             </button>
           </div>
 
-          <div role="switch" aria-checked={isVaultEnabled} aria-label="Asset vault" tabIndex={0} onKeyDown={switchKey(() => toggleVault(!isVaultEnabled))} className="w-full flex items-center justify-between p-4 active:bg-muted/50 transition-colors cursor-pointer" onClick={() => toggleVault(!isVaultEnabled)}>
+          <div role="switch" aria-checked={isVaultEnabled} aria-label="Asset vault" tabIndex={0} onKeyDown={switchKey(() => toggleVault(!isVaultEnabled))} className="w-full flex items-center justify-between p-4 border-b border-border/40 active:bg-muted/50 transition-colors cursor-pointer" onClick={() => toggleVault(!isVaultEnabled)}>
             <div className="flex items-center gap-3">
               <div className="bg-indigo-500/10 p-2 rounded-xl text-indigo-500"><Package className="w-5 h-5" aria-hidden="true" /></div>
               <div>
@@ -607,7 +608,7 @@ export default function ProfilePage() {
 
 
 
-          <div role="switch" aria-checked={isClaimsEnabled} aria-label="Claims and splits" tabIndex={0} onKeyDown={switchKey(() => toggleClaims(!isClaimsEnabled))} className="w-full flex items-center justify-between p-4 active:bg-muted/50 transition-colors cursor-pointer" onClick={() => toggleClaims(!isClaimsEnabled)}>
+          <div role="switch" aria-checked={isClaimsEnabled} aria-label="Claims and splits" tabIndex={0} onKeyDown={switchKey(() => toggleClaims(!isClaimsEnabled))} className="w-full flex items-center justify-between p-4 border-b border-border/40 active:bg-muted/50 transition-colors cursor-pointer" onClick={() => toggleClaims(!isClaimsEnabled)}>
             <div className="flex items-center gap-3">
               <div className="bg-amber-500/10 p-2 rounded-xl text-amber-500"><CreditCard className="w-5 h-5" aria-hidden="true" /></div>
               <div>
@@ -617,6 +618,19 @@ export default function ProfilePage() {
             </div>
             <button aria-hidden="true" tabIndex={-1} className={`w-12 h-7 rounded-full transition-colors relative flex items-center pointer-events-none ${isClaimsEnabled ? 'border-transparent' : 'bg-muted border border-border'}`} style={isClaimsEnabled ? { backgroundColor: accentColor } : {}}>
               <div className={`w-5 h-5 bg-card rounded-full shadow-sm absolute transition-transform ${isClaimsEnabled ? 'translate-x-[24px]' : 'translate-x-[3px]'}`} />
+            </button>
+          </div>
+
+          <div role="switch" aria-checked={isSharedPoolsEnabled} aria-label="Shared pools" tabIndex={0} onKeyDown={switchKey(() => toggleSharedPools(!isSharedPoolsEnabled))} className="w-full flex items-center justify-between p-4 active:bg-muted/50 transition-colors cursor-pointer" onClick={() => toggleSharedPools(!isSharedPoolsEnabled)}>
+            <div className="flex items-center gap-3">
+              <div className="bg-teal-500/10 p-2 rounded-xl text-teal-500"><Users className="w-5 h-5" aria-hidden="true" /></div>
+              <div>
+                <span className="font-semibold text-foreground text-sm block">Shared Pools</span>
+                <p className="text-[10px] text-muted-foreground leading-none mt-0.5">Prepaid shared subscriptions & reserves</p>
+              </div>
+            </div>
+            <button aria-hidden="true" tabIndex={-1} className={`w-12 h-7 rounded-full transition-colors relative flex items-center pointer-events-none ${isSharedPoolsEnabled ? 'border-transparent' : 'bg-muted border border-border'}`} style={isSharedPoolsEnabled ? { backgroundColor: accentColor } : {}}>
+              <div className={`w-5 h-5 bg-card rounded-full shadow-sm absolute transition-transform ${isSharedPoolsEnabled ? 'translate-x-[24px]' : 'translate-x-[3px]'}`} />
             </button>
           </div>
 
@@ -852,7 +866,7 @@ export default function ProfilePage() {
 
       {/* App Version Info */}
       <div className="text-center py-2 text-xs font-medium text-muted-foreground/60 select-none">
-        Expense Tracker Pro v4.0.0
+        Expense Tracker Pro v4.1.0
       </div>
 
       {/* Clear Data Confirm Modal */}

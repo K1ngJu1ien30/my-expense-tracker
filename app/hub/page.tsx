@@ -11,7 +11,7 @@ import { getHeatmapTileStyle } from "@/lib/heatmap";
 export default function HubPage() {
   const {
     accentColor, enableFoodBudget, enableSalaryPlanner, isVaultEnabled,
-    isClaimsEnabled, transactions, accountObjects, sharedPools, currency, exchangeRates, formatCurrency,
+    isClaimsEnabled, isSharedPoolsEnabled, transactions, accountObjects, sharedPools, currency, exchangeRates, formatCurrency,
   } = useAppData();
 
   const accountCurrencyMap = useMemo(() => {
@@ -117,7 +117,7 @@ export default function HubPage() {
       title: "Shared Pools",
       description: "Prepaid shared subscriptions & reserve safeguards",
       color: "bg-teal-500/10",
-      enabled: true,
+      enabled: isSharedPoolsEnabled,
       sub: (() => {
         const active = sharedPools.filter(hasActivePoolReserve);
         if (active.length === 0) return [];

@@ -1,14 +1,14 @@
 # Expense Tracker Pro
 
-### Native Multi-Currency Financial Engine, Credit Card Hub & Shared Pools — v4.0.0
+### Native Multi-Currency Financial Engine, Credit Card Hub & Shared Pools — v4.1.0
 
 A production-grade, offline-first personal finance application built with Next.js and compiled to a native Android binary via Capacitor. Engineered with strict integer-cents precision, instant local-first startup, draft-protected transaction entry, double-entry accounting integrity separating cash assets from credit liabilities, prepaid shared subscription pools with reserve isolation, a streamlined credit-card lifecycle engine, resilient batched offline synchronization, keyset PostgreSQL pagination, and bank-grade Row Level Security.
 
-> **Quality Baseline (v4.0.0):**
+> **Quality Baseline (v4.1.0):**
 > - TypeScript Strict: `npx tsc --noEmit` → 0 errors
 > - ESLint 9 Flat Config: `npm run lint` → 0 errors / 0 warnings
 > - Next.js Static Export: 17/17 pages statically prerendered to `out/`
-> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "4.0.0"`, `versionCode = 40000`, debug artifact `Tracker-v4.0.0-debug.apk`)
+> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "4.1.0"`, `versionCode = 40001`, debug artifact `Tracker-v4.1.0-debug.apk`)
 
 ---
 
@@ -53,7 +53,7 @@ A production-grade, offline-first personal finance application built with Next.j
 ┌─────────────────────────────────────────────────────────────┐
 │                 Supabase PostgreSQL Backend                 │
 │  - Row Level Security (RLS) on all tables                   │
-│  - Hardened SECURITY DEFINER RPCs (search_path = public)    │
+│  - Hardened SECURITY DEFINER RPCs (search_path + ext)       │
 │  - Row-level concurrency locking (FOR UPDATE)               │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -73,7 +73,7 @@ A production-grade, offline-first personal finance application built with Next.j
 ### B. High-Volume Keyset Pagination & Incremental Delta Sync
 
 To prevent O(N²) offset scans, memory spikes, and redundant full-history downloads when scaling to thousands of transactions, `lib/transactionPagination.ts` combines:
-- **Incremental Delta Sync (Migration 015)**: Warm launches query only rows modified since the stored `updated_at` watermark (including remote soft-deletes) using index `idx_transactions_user_updated_at`, with automatic fallback if Migration 015 is not yet applied (`42703`) or if changes exceed the overflow threshold.
+- **Incremental Delta Sync (Migrations 015 & 018)**: Warm launches, foreground resumes (`visibilitychange` / Capacitor `appStateChange`), reconnects, and mobile pull-to-refresh query only rows modified since the server-returned `updated_at` watermark (with a 10-second safety overlap window deduplicated by `id`, `BEFORE INSERT OR UPDATE` auto-stamp trigger, and index `idx_transactions_user_updated_at`), alongside non-blocking refreshes for statements, payments, cashback, and enabled Shared Pools. Automatic fallback triggers if Migration 015 is not yet applied (`42703`) or if changes exceed the overflow threshold.
 - **Cursor-Based Keyset Pagination + Progressive First-Page Commit (Migration 014)**: Cold launches and fallbacks paginate deterministically on `(date DESC, id DESC)` with DB-level `deleted_at IS NULL` filtering (backed by partial composite index `idx_transactions_user_date_id_active`), zero `{ count: "exact" }` overhead, and an immediate 200-row first-page commit so History paints without waiting for older pages.
 
 ---
@@ -109,13 +109,14 @@ Central workspace hosting specialized financial modules:
 - **Heatmap Calendar (`/calendar`)**: GitHub-style daily spending intensity grid.
 - **Financial Planning (`/goals`)**: Pinned savings goals (with celebratory animations), recurring subscriptions, utility bills, food budget, and salary planner.
 - **Credit Cards (`/hub/credit-cards`)**: Redesigned card hero with single-line metric tiles and inline utilization bar, `⚙️` Card Settings bottom sheet (Reminder Window, APR Tier, Cashback Rules, Reconcile Bank Charge), compact Statement Cycle & Cashback strips, conditional overdue-only interest alerts, unified `Charges | Repayments` activity card, and smart `Pay Credit Card` presets.
-- **Shared Pools (`/hub/shared-pools`)**: Prepaid shared subscription pool manager supporting **Full Pre-Fund (Friends + Me)** and **Friends Reserve Only** modes, exact integer-cent split reconciliation, `Reserved` vs. `Free` cash isolation, 1-click monthly billing & card settlement, mid-year price hikes, and atomic cycle undo.
+- **Shared Pools (`/hub/shared-pools`)**: Toggleable via **Profile → Modules** (enabled by default); prepaid shared subscription pool manager supporting **Full Pre-Fund (Friends + Me)** and **Friends Reserve Only** modes, exact integer-cent split reconciliation, `Reserved` vs. `Free` cash isolation, 1-click monthly billing & card settlement, mid-year price hikes, and atomic cycle undo.
 - **Asset Vault (`/vault`)**: Physical equipment registry, serial numbers, warranty expirations, and maintenance logs.
 - **Claims & Splits (`/hub/claims`)**: Reimbursable company expenses and shared split-bills.
 - **Statement Import (`/hub/statement-import`)**: AI-assisted OCR parsing for bank statement PDFs and images, with automatic Shared Pool duplicate detection.
 
 ### 5. Profile (`/profile`)
-- **Manage Accounts**: Create, edit, archive, and safely delete accounts with dependency validation.
+- **Manage Accounts**: Create, rename, safely re-classify non-credit-card account types (`bank`, `savings`, `ewallet`, `cash`, `investment` — with `credit_card` locked), archive, and safely delete accounts with dependency validation.
+- **Modules**: Toggle optional workspace modules (**Food Budget**, **Salary Planner**, **Asset Vault**, **Claims & Splits**, and **Shared Pools**).
 - **Categories**: Customize category names, colors, and icons.
 - **Security & Privacy**: Biometric authentication toggle, 4/6-digit PIN passcode, and app-switcher privacy blur.
 - **Appearance**: Light, Dark, and AMOLED Pitch Black themes with custom accent color picker.
@@ -203,7 +204,7 @@ REVOKE ALL ON FUNCTION delete_user_account(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION delete_user_account(UUID) TO authenticated, service_role;
 ```
 
-All functions specify `SET search_path = public, auth` to prevent search-path injection vulnerabilities.
+All functions specify `SET search_path = public, auth, extensions` (and use built-in `gen_random_uuid()` per Migration `018`) to prevent search-path injection vulnerabilities while keeping extension routines accessible.
 
 ### B. Database Migration State vs. CLI History
 
@@ -231,6 +232,7 @@ All functions specify `SET search_path = public, auth` to prevent search-path in
   15. `015_transactions_delta_sync_updated_at.sql` — `updated_at` column, auto-stamp trigger, and `(user_id, updated_at DESC)` index for incremental delta sync
   16. `016_indexes_and_rpc_alignment.sql` — Missing composite indexes across goals/subscriptions/credit-card tables plus aligned `record_credit_card_repayment` and `post_credit_card_cashback` RPCs
   17. `017_shared_pools.sql` — Prepaid Shared Subscription Pools (`shared_pools`, `shared_pool_members`, `shared_pool_cycles`, `shared_pool_operations`), additive `transactions.pool_id` / `pool_entry_type` columns, 7 hardened `SECURITY DEFINER` RPCs (including `clear_all_user_ledger_data`), and active pool reserve guards in `check_account_dependencies`
+  18. `018_fix_rpc_search_path_and_sync_triggers.sql` — Sets `SET search_path = public, auth, extensions` and `gen_random_uuid()` across `SECURITY DEFINER` RPCs (`record_credit_card_repayment`, `post_credit_card_cashback`, `log_shared_pool_cycle`, and peers), ensures `transactions.updated_at` `DEFAULT NOW()` / `NOT NULL` + `BEFORE INSERT OR UPDATE` trigger for cross-device delta sync, and runs `NOTIFY pgrst, 'reload schema'`
 
 ---
 
@@ -309,8 +311,8 @@ cd android
 
 # Gradle output APK location:
 # android/app/build/outputs/apk/debug/app-debug.apk
-# Release-named debug artifact (v4.0.0):
-# Tracker-v4.0.0-debug.apk
+# Release-named debug artifact (v4.1.0):
+# Tracker-v4.1.0-debug.apk
 ```
 
 ### Generating a Signed Release APK

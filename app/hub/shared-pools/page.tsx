@@ -50,6 +50,7 @@ export default function SharedPoolsPage() {
     confirmAction,
     openCreditCardPayment,
     addTransaction,
+    isSharedPoolsEnabled,
     sharedPools,
     sharedPoolMembers,
     sharedPoolCycles,
@@ -549,6 +550,55 @@ export default function SharedPoolsPage() {
       }
     );
   };
+
+  if (!isSharedPoolsEnabled) {
+    return (
+      <div className="p-4 sm:p-6 animate-in fade-in duration-500 space-y-5 pb-32 max-w-2xl mx-auto">
+        <div className="flex items-center gap-3 pt-1 sm:pt-2">
+          <Link
+            href="/hub"
+            className="p-2 bg-muted rounded-xl hover:bg-border transition-colors shrink-0"
+            aria-label="Back to Hub"
+          >
+            <ArrowLeft className="w-5 h-5 text-foreground" />
+          </Link>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold">Shared Pools</h1>
+            <p className="text-xs text-muted-foreground font-medium">Module disabled</p>
+          </div>
+        </div>
+
+        <div className="bg-card p-8 rounded-3xl shadow-soft border border-border/40 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-teal-500/10 text-teal-500 flex items-center justify-center mx-auto">
+            <Users className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-bold text-foreground text-base">
+              Shared Pools is turned off
+            </h2>
+            <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+              Enable Shared Pools under Profile → Modules to manage prepaid shared subscriptions and reserves. Your existing data is safely preserved.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            <Link
+              href="/profile#modules-section"
+              className="px-5 py-2.5 rounded-2xl text-xs font-bold text-white shadow-soft active:scale-[0.98] transition-all"
+              style={{ backgroundColor: accentColor || "#0d9488" }}
+            >
+              Go to Profile → Modules
+            </Link>
+            <Link
+              href="/hub"
+              className="px-5 py-2.5 rounded-2xl text-xs font-bold bg-muted hover:bg-border text-foreground transition-colors"
+            >
+              Back to Hub
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-4 sm:p-6 animate-in fade-in duration-500 space-y-5 pb-32 max-w-4xl mx-auto">
