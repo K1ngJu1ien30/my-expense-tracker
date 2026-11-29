@@ -159,6 +159,8 @@ export function useCreditCardPayments(deps: CreditCardPaymentsDeps) {
   const paymentsRef = useRef(payments);
   const allocationsRef = useRef(allocations);
   const activeUserIdRef = useRef(userId);
+  const lastLoadedUserIdRef = useRef<string | undefined>(undefined);
+  const inFlightLoadRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
   useEffect(() => {
     statementsRef.current = statements;
@@ -179,6 +181,8 @@ export function useCreditCardPayments(deps: CreditCardPaymentsDeps) {
   // ─── 1. Load data from local cache and cloud (keyed strictly by userId) ─
   const loadData = useCallback(async () => {
     if (!userId) {
+      lastLoadedUserIdRef.current = undefined;
+      inFlightLoadRef.current = null;
       setStatements([]);
       setPayments([]);
       setAllocations([]);
@@ -186,142 +190,162 @@ export function useCreditCardPayments(deps: CreditCardPaymentsDeps) {
       return;
     }
 
-    setStatements([]);
-    setPayments([]);
-    setAllocations([]);
-    setIsLoading(true);
-
-    // 1a. Load from local cache
-    try {
-      const [localSt, localPay, localAlloc] = await Promise.all([
-        localforage.getItem<CreditCardStatement[]>(statementsKey),
-        localforage.getItem<CreditCardPayment[]>(paymentsKey),
-        localforage.getItem<CreditCardPaymentAllocation[]>(allocationsKey),
-      ]);
-
-      if (activeUserIdRef.current !== userId) return;
-
-      if (Array.isArray(localSt)) {
-        setStatements(localSt);
-      }
-      if (Array.isArray(localPay)) {
-        setPayments(localPay);
-      }
-      if (Array.isArray(localAlloc)) {
-        setAllocations(localAlloc);
-      }
-    } catch (e) {
-      console.warn("[CreditCardPayments] Failed to read from local storage:", e);
+    if (inFlightLoadRef.current && inFlightLoadRef.current.userId === userId) {
+      return inFlightLoadRef.current.promise;
     }
 
-    // 1b. Load from Supabase if online and session exists
-    if (!isOfflineRef.current) {
-      try {
-        // Flush any pending durable offline statements before querying fresh data
-        const pendingStmts = await getOfflineStatementQueueForUser(userId);
-        if (pendingStmts && pendingStmts.length > 0) {
-          const acked = new Set<string>();
-          for (const s of pendingStmts) {
-            const { error: insErr } = await supabase.from("credit_card_statements").insert(s);
-            if (!insErr || insErr.code === "23505") {
-              acked.add(s.id);
+    const isNewUser = lastLoadedUserIdRef.current !== userId;
+    if (isNewUser) {
+      lastLoadedUserIdRef.current = userId;
+      setStatements([]);
+      setPayments([]);
+      setAllocations([]);
+      setIsLoading(true);
+    }
+
+    const run = async () => {
+      // 1a. Load from local cache only on initial user load / switch
+      if (isNewUser) {
+        try {
+          const [localSt, localPay, localAlloc] = await Promise.all([
+            localforage.getItem<CreditCardStatement[]>(statementsKey),
+            localforage.getItem<CreditCardPayment[]>(paymentsKey),
+            localforage.getItem<CreditCardPaymentAllocation[]>(allocationsKey),
+          ]);
+
+          if (activeUserIdRef.current !== userId) return;
+
+          if (Array.isArray(localSt)) {
+            setStatements(localSt);
+          }
+          if (Array.isArray(localPay)) {
+            setPayments(localPay);
+          }
+          if (Array.isArray(localAlloc)) {
+            setAllocations(localAlloc);
+          }
+        } catch (e) {
+          console.warn("[CreditCardPayments] Failed to read from local storage:", e);
+        }
+      }
+
+      // 1b. Load from Supabase if online and session exists
+      if (!isOfflineRef.current) {
+        try {
+          // Flush any pending durable offline statements before querying fresh data
+          const pendingStmts = await getOfflineStatementQueueForUser(userId);
+          if (pendingStmts && pendingStmts.length > 0) {
+            const acked = new Set<string>();
+            for (const s of pendingStmts) {
+              const { error: insErr } = await supabase.from("credit_card_statements").insert(s);
+              if (!insErr || insErr.code === "23505") {
+                acked.add(s.id);
+              }
+            }
+            if (acked.size > 0) {
+              await removeAcknowledgedOfflineStatements(acked);
             }
           }
-          if (acked.size > 0) {
-            await removeAcknowledgedOfflineStatements(acked);
+
+          const [stRes, payRes, allocRes] = await Promise.all([
+            supabase
+              .from("credit_card_statements")
+              .select("id,user_id,account_id,statement_date,due_date,opening_balance,closing_balance,minimum_payment,is_settled,settled_at,note,created_at,updated_at")
+              .eq("user_id", userId)
+              .order("statement_date", { ascending: false }),
+            supabase
+              .from("credit_card_payments")
+              .select("id,user_id,account_id,source_account_id,statement_id,transaction_id,payment_date,amount,payment_type,note,created_at")
+              .eq("user_id", userId)
+              .order("payment_date", { ascending: false }),
+            supabase
+              .from("credit_card_payment_allocations")
+              .select("id,user_id,payment_id,statement_id,allocated_amount,created_at")
+              .eq("user_id", userId)
+              .order("created_at", { ascending: false }),
+          ]);
+
+          if (activeUserIdRef.current !== userId) return;
+
+          if (!stRes.error && Array.isArray(stRes.data)) {
+            const mappedSt: CreditCardStatement[] = (stRes.data as RawCreditCardStatementRow[]).map(
+              (r) => ({
+                id: r.id,
+                userId: r.user_id,
+                accountId: r.account_id,
+                statementDate: r.statement_date,
+                dueDate: r.due_date,
+                openingBalance: Number(r.opening_balance || 0),
+                closingBalance: Number(r.closing_balance || 0),
+                minimumPayment: Number(r.minimum_payment || 0),
+                isSettled: Boolean(r.is_settled),
+                settledAt: r.settled_at,
+                note: r.note,
+                createdAt: r.created_at,
+                updatedAt: r.updated_at,
+              })
+            );
+            setStatements(mappedSt);
+            void localforage.setItem(statementsKey, mappedSt).catch(() => {});
+          } else if (stRes.error && stRes.error.code !== "42P01" && stRes.error.code !== "42703") {
+            console.warn("[CreditCardPayments] Failed to fetch statements:", stRes.error);
           }
+
+          if (!payRes.error && Array.isArray(payRes.data)) {
+            const mappedPay: CreditCardPayment[] = (payRes.data as RawCreditCardPaymentRow[]).map(
+              (r) => ({
+                id: r.id,
+                userId: r.user_id,
+                accountId: r.account_id,
+                sourceAccountId: r.source_account_id,
+                statementId: r.statement_id,
+                transactionId: r.transaction_id,
+                paymentDate: r.payment_date,
+                amount: Number(r.amount || 0),
+                paymentType: r.payment_type || "custom",
+                note: r.note,
+                createdAt: r.created_at,
+              })
+            );
+            setPayments(mappedPay);
+            void localforage.setItem(paymentsKey, mappedPay).catch(() => {});
+          } else if (payRes.error && payRes.error.code !== "42P01" && payRes.error.code !== "42703") {
+            console.warn("[CreditCardPayments] Failed to fetch payments:", payRes.error);
+          }
+
+          if (!allocRes.error && Array.isArray(allocRes.data)) {
+            const mappedAlloc: CreditCardPaymentAllocation[] = (allocRes.data as RawCreditCardPaymentAllocationRow[]).map(
+              (r) => ({
+                id: r.id,
+                userId: r.user_id,
+                paymentId: r.payment_id,
+                statementId: r.statement_id,
+                allocatedAmount: Number(r.allocated_amount || 0),
+                createdAt: r.created_at,
+              })
+            );
+            setAllocations(mappedAlloc);
+            void localforage.setItem(allocationsKey, mappedAlloc).catch(() => {});
+          } else if (allocRes.error && allocRes.error.code !== "42P01" && allocRes.error.code !== "42703") {
+            console.warn("[CreditCardPayments] Failed to fetch allocations:", allocRes.error);
+          }
+        } catch (err) {
+          console.warn("[CreditCardPayments] Cloud sync error (falling back to cache):", err);
         }
-
-        const [stRes, payRes, allocRes] = await Promise.all([
-          supabase
-            .from("credit_card_statements")
-            .select("id,user_id,account_id,statement_date,due_date,opening_balance,closing_balance,minimum_payment,is_settled,settled_at,note,created_at,updated_at")
-            .eq("user_id", userId)
-            .order("statement_date", { ascending: false }),
-          supabase
-            .from("credit_card_payments")
-            .select("id,user_id,account_id,source_account_id,statement_id,transaction_id,payment_date,amount,payment_type,note,created_at")
-            .eq("user_id", userId)
-            .order("payment_date", { ascending: false }),
-          supabase
-            .from("credit_card_payment_allocations")
-            .select("id,user_id,payment_id,statement_id,allocated_amount,created_at")
-            .eq("user_id", userId)
-            .order("created_at", { ascending: false }),
-        ]);
-
-        if (activeUserIdRef.current !== userId) return;
-
-        if (!stRes.error && Array.isArray(stRes.data)) {
-          const mappedSt: CreditCardStatement[] = (stRes.data as RawCreditCardStatementRow[]).map(
-            (r) => ({
-              id: r.id,
-              userId: r.user_id,
-              accountId: r.account_id,
-              statementDate: r.statement_date,
-              dueDate: r.due_date,
-              openingBalance: Number(r.opening_balance || 0),
-              closingBalance: Number(r.closing_balance || 0),
-              minimumPayment: Number(r.minimum_payment || 0),
-              isSettled: Boolean(r.is_settled),
-              settledAt: r.settled_at,
-              note: r.note,
-              createdAt: r.created_at,
-              updatedAt: r.updated_at,
-            })
-          );
-          setStatements(mappedSt);
-          void localforage.setItem(statementsKey, mappedSt).catch(() => {});
-        } else if (stRes.error && stRes.error.code !== "42P01" && stRes.error.code !== "42703") {
-          console.warn("[CreditCardPayments] Failed to fetch statements:", stRes.error);
-        }
-
-        if (!payRes.error && Array.isArray(payRes.data)) {
-          const mappedPay: CreditCardPayment[] = (payRes.data as RawCreditCardPaymentRow[]).map(
-            (r) => ({
-              id: r.id,
-              userId: r.user_id,
-              accountId: r.account_id,
-              sourceAccountId: r.source_account_id,
-              statementId: r.statement_id,
-              transactionId: r.transaction_id,
-              paymentDate: r.payment_date,
-              amount: Number(r.amount || 0),
-              paymentType: r.payment_type || "custom",
-              note: r.note,
-              createdAt: r.created_at,
-            })
-          );
-          setPayments(mappedPay);
-          void localforage.setItem(paymentsKey, mappedPay).catch(() => {});
-        } else if (payRes.error && payRes.error.code !== "42P01" && payRes.error.code !== "42703") {
-          console.warn("[CreditCardPayments] Failed to fetch payments:", payRes.error);
-        }
-
-        if (!allocRes.error && Array.isArray(allocRes.data)) {
-          const mappedAlloc: CreditCardPaymentAllocation[] = (allocRes.data as RawCreditCardPaymentAllocationRow[]).map(
-            (r) => ({
-              id: r.id,
-              userId: r.user_id,
-              paymentId: r.payment_id,
-              statementId: r.statement_id,
-              allocatedAmount: Number(r.allocated_amount || 0),
-              createdAt: r.created_at,
-            })
-          );
-          setAllocations(mappedAlloc);
-          void localforage.setItem(allocationsKey, mappedAlloc).catch(() => {});
-        } else if (allocRes.error && allocRes.error.code !== "42P01" && allocRes.error.code !== "42703") {
-          console.warn("[CreditCardPayments] Failed to fetch allocations:", allocRes.error);
-        }
-      } catch (err) {
-        console.warn("[CreditCardPayments] Cloud sync error (falling back to cache):", err);
       }
-    }
 
-    if (activeUserIdRef.current === userId) {
-      setIsLoading(false);
-    }
+      if (activeUserIdRef.current === userId) {
+        setIsLoading(false);
+      }
+    };
+
+    const promise = run().finally(() => {
+      if (inFlightLoadRef.current?.promise === promise) {
+        inFlightLoadRef.current = null;
+      }
+    });
+    inFlightLoadRef.current = { userId, promise };
+    return promise;
   }, [userId, isOfflineRef, statementsKey, paymentsKey, allocationsKey]);
 
   useEffect(() => {
@@ -551,16 +575,25 @@ export function useCreditCardPayments(deps: CreditCardPaymentsDeps) {
         });
 
         if (error) {
-          if (error.code === "42883" || error.message?.includes("record_credit_card_repayment")) {
+          const errMsg = (error.message || "").toLowerCase();
+          const isMissingRpc =
+            error.code === "PGRST202" ||
+            (error.code === "42883" && errMsg.includes("record_credit_card_repayment")) ||
+            (errMsg.includes("record_credit_card_repayment") &&
+              (errMsg.includes("does not exist") || errMsg.includes("could not find")));
+          if (isMissingRpc) {
             return {
               success: false,
               error:
                 "Database migration required: please execute 009_credit_card_payment_integrity.sql in your Supabase SQL editor to enable atomic repayments.",
             };
           }
+          const detailedError = error.code
+            ? `[${error.code}] ${error.message || "Failed to record credit card payment."}`
+            : error.message || "Failed to record credit card payment.";
           return {
             success: false,
-            error: error.message || "Failed to record credit card payment.",
+            error: detailedError,
           };
         }
 

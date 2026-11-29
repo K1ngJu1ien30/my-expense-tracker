@@ -23,6 +23,7 @@ import {
   extractMaxUpdatedAt,
   fetchDeltaTransactions,
   fetchPaginatedTransactions,
+  pickLatestIso,
 } from "../transactionPagination";
 import {
   applyLocalTxOverrides,
@@ -68,6 +69,8 @@ export type SyncSetters = {
   localTxTracker?: LocalTxTracker;
   /** Optional hook invoked when connectivity returns (e.g. flush offline statements). */
   onOnlineReconnect?: () => void;
+  /** Optional hook invoked during refreshData to sync secondary domains (cards, pools, rewards). */
+  onRefreshSecondary?: () => Promise<void> | void;
 };
 
 type CachedAppPayload = {
@@ -83,6 +86,10 @@ type CachedAppPayload = {
 };
 
 const OFFLINE_SYNC_BATCH_SIZE = 25;
+/** Safety overlap window (10s) for delta sync; incoming rows are deduplicated by `id`. */
+const DELTA_SYNC_OVERLAP_MS = 10_000;
+/** Cooldown between automatic foreground/visibility sync triggers. */
+const FOREGROUND_SYNC_COOLDOWN_MS = 2_000;
 
 function isNetworkFailureError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
@@ -168,9 +175,15 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
 
   /** Tracks the currently active user ID to prevent stale cross-user commits. */
   const activeUserIdRef = useRef<string | null>(session?.user?.id ?? null);
+  const sessionUserRef = useRef<{ id: string; user_metadata?: Record<string, unknown> } | null>(
+    session?.user ?? null
+  );
   useEffect(() => {
     activeUserIdRef.current = session?.user?.id ?? null;
-  }, [session?.user?.id]);
+    sessionUserRef.current = session?.user ?? null;
+  }, [session?.user]);
+
+  const lastForegroundSyncAtRef = useRef<number>(0);
 
   /** Tracks which user has already been hydrated from local cache. */
   const hydratedUserIdRef = useRef<string | null>(null);
@@ -333,11 +346,12 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
           changedCount: number;
           nextWatermark: string | null;
         }> => {
-          if (cachedForUser && storedWatermark) {
+          if (cachedForUser && cachedForUser.length > 0 && storedWatermark) {
             const parsedMs = Date.parse(storedWatermark);
             if (!Number.isNaN(parsedMs)) {
-              // 2-second safety overlap absorbs clock skew & in-flight commits
-              const sinceIso = new Date(parsedMs - 2000).toISOString();
+              // 10-second safety overlap absorbs clock skew & in-flight commits;
+              // mergeTransactionsWithDeletes deduplicates incoming rows by `id`.
+              const sinceIso = new Date(parsedMs - DELTA_SYNC_OVERLAP_MS).toISOString();
               const delta = await fetchDeltaTransactions(currentUser.id, sinceIso);
               if (delta.supported && !delta.overflow) {
                 const merged =
@@ -348,7 +362,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
                   rows: merged,
                   mode: "delta",
                   changedCount: delta.rows.length,
-                  nextWatermark: delta.latestUpdatedAt || storedWatermark,
+                  nextWatermark: pickLatestIso(storedWatermark, delta.latestUpdatedAt),
                 };
               }
             }
@@ -391,6 +405,8 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
             supabase.from("user_accounts").select("*").eq("user_id", currentUser.id).order("sort_order", { ascending: true }),
             supabase.from("user_categories").select("name").eq("user_id", currentUser.id).order("sort_order", { ascending: true }),
             supabase.from("credit_card_details").select("account_id,user_id,issuer,card_last_four,statement_day,grace_period_days,due_day,apr,card_color,reminder_days_before,created_at,updated_at").eq("user_id", currentUser.id),
+            // Refresh secondary domain modules (credit card payments/statements, shared pools, rewards) non-fatally
+            Promise.resolve(s.onRefreshSecondary?.()).catch(() => { }),
           ]);
 
         const parsedTransactions = txSyncResult.rows;
@@ -865,24 +881,49 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
     syncOfflineQueueRef.current = syncOfflineQueue;
   }, [syncOfflineQueue]);
 
+  const refreshDataRef = useRef(refreshData);
+  useEffect(() => {
+    refreshDataRef.current = refreshData;
+  }, [refreshData]);
+
   // ─── Network & App-Resume listeners ────────────────────────────────────
   useEffect(() => {
     const initialOffline = typeof navigator !== "undefined" ? !navigator.onLine : false;
     wasOfflineRef.current = initialOffline;
     setIsOffline(initialOffline);
 
+    const triggerSync = (force = false) => {
+      const user = sessionUserRef.current;
+      if (!user || wasOfflineRef.current) return;
+      const now = Date.now();
+      if (!force && now - lastForegroundSyncAtRef.current < FOREGROUND_SYNC_COOLDOWN_MS) {
+        return;
+      }
+      lastForegroundSyncAtRef.current = now;
+      void refreshDataRef.current(user);
+    };
+
     const handleReconnect = () => {
       wasOfflineRef.current = false;
       setIsOffline(false);
-      void syncOfflineQueue();
+      triggerSync(true);
       settersRef.current.onOnlineReconnect?.();
     };
     const handleOffline = () => {
       wasOfflineRef.current = true;
       setIsOffline(true);
     };
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        triggerSync(false);
+      }
+    };
+
     window.addEventListener("online", handleReconnect);
     window.addEventListener("offline", handleOffline);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
 
     // Capacitor native Network + App foreground resume listeners
     let cancelled = false;
@@ -901,7 +942,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
             wasOfflineRef.current = offlineNow;
             setIsOffline(offlineNow);
             if (status.connected && wasOffline) {
-              void syncOfflineQueue();
+              triggerSync(true);
               settersRef.current.onOnlineReconnect?.();
             }
           });
@@ -914,9 +955,13 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
           Network.getStatus()
             .then((status: NetStatus) => {
               if (cancelled || listenerFired) return;
+              const wasOffline = wasOfflineRef.current;
               const offlineNow = !status.connected;
               wasOfflineRef.current = offlineNow;
               setIsOffline(offlineNow);
+              if (status.connected && wasOffline) {
+                triggerSync(true);
+              }
             })
             .catch(() => { });
         })
@@ -926,8 +971,7 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
         .then(async ({ App }) => {
           const appListener = await App.addListener("appStateChange", ({ isActive }) => {
             if (isActive && !wasOfflineRef.current) {
-              void syncOfflineQueue();
-              settersRef.current.onOnlineReconnect?.();
+              triggerSync(false);
             }
           });
           if (cancelled) {
@@ -945,10 +989,13 @@ export function useSyncState(session: Session | null, setters: SyncSetters) {
       cancelled = true;
       window.removeEventListener("online", handleReconnect);
       window.removeEventListener("offline", handleOffline);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
       nativeNetHandle?.remove().catch(() => { });
       nativeAppHandle?.remove().catch(() => { });
     };
-  }, [session?.user?.id, syncOfflineQueue]);
+  }, [session?.user?.id]);
 
   return {
     isOffline,

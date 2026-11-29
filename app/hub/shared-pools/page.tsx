@@ -1079,7 +1079,7 @@ export default function SharedPoolsPage() {
       {/* ─── CREATE POOL MODAL ──────────────────────────────────────────────── */}
       <AnimatePresence>
         {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
             <motion.div
               initial={{ y: 40, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -1087,9 +1087,9 @@ export default function SharedPoolsPage() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="create-pool-title"
-              className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2rem] shadow-heavy border border-border/50 max-h-[92dvh] flex flex-col overflow-hidden"
+              className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2rem] shadow-heavy border border-border/50 max-h-[90dvh] flex flex-col overflow-hidden"
             >
-              <div className="px-6 py-4 border-b border-border/30 flex items-center justify-between bg-muted/20">
+              <div className="shrink-0 px-6 py-4 border-b border-border/30 flex items-center justify-between bg-muted/20">
                 <div>
                   <h2 id="create-pool-title" className="text-lg font-black">
                     New Shared Pool
@@ -1108,7 +1108,7 @@ export default function SharedPoolsPage() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto hide-scrollbar p-5 space-y-4 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]">
+              <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
@@ -1372,6 +1372,9 @@ export default function SharedPoolsPage() {
                   );
                 })()}
 
+              </div>
+
+              <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 border-t border-border/30 bg-card/95 backdrop-blur-md">
                 <button
                   type="button"
                   disabled={busyKey === "create-pool"}
@@ -1390,16 +1393,16 @@ export default function SharedPoolsPage() {
       {/* ─── MARK PAID (FRIEND DEPOSIT) MODAL ───────────────────────────────── */}
       <AnimatePresence>
         {depositModal && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
             <motion.div
               initial={{ y: 30, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 30, opacity: 0 }}
               role="dialog"
               aria-modal="true"
-              className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] p-5 space-y-4 border border-border/50 shadow-heavy pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-5"
+              className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] border border-border/50 shadow-heavy max-h-[90dvh] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between">
+              <div className="shrink-0 px-5 pt-5 pb-3 flex items-center justify-between border-b border-border/30">
                 <div>
                   <h3 className="font-black text-base">Record Friend Deposit</h3>
                   <p className="text-xs text-muted-foreground">
@@ -1416,53 +1419,57 @@ export default function SharedPoolsPage() {
                 </button>
               </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
-                    Amount
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={depositModal.amount}
-                    onChange={(e) =>
-                      setDepositModal((prev) => (prev ? { ...prev, amount: e.target.value } : null))
+              <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 space-y-4">
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      Amount
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={depositModal.amount}
+                      onChange={(e) =>
+                        setDepositModal((prev) => (prev ? { ...prev, amount: e.target.value } : null))
+                      }
+                      className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
+                    />
+                  </div>
+                  <CustomDatePicker
+                    label="Deposit Date"
+                    value={depositModal.date}
+                    onChange={(d) =>
+                      setDepositModal((prev) => (prev ? { ...prev, date: d } : null))
                     }
-                    className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
+                    accentColor={accentColor}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Optional note (e.g. DuitNow transfer)"
+                    value={depositModal.note}
+                    onChange={(e) =>
+                      setDepositModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
+                    }
+                    className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold outline-none border border-border/50"
                   />
                 </div>
-                <CustomDatePicker
-                  label="Deposit Date"
-                  value={depositModal.date}
-                  onChange={(d) =>
-                    setDepositModal((prev) => (prev ? { ...prev, date: d } : null))
-                  }
-                  accentColor={accentColor}
-                />
-                <input
-                  type="text"
-                  placeholder="Optional note (e.g. DuitNow transfer)"
-                  value={depositModal.note}
-                  onChange={(e) =>
-                    setDepositModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
-                  }
-                  className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold outline-none border border-border/50"
-                />
+
+                <p className="text-[11px] text-muted-foreground bg-muted/40 p-2.5 rounded-xl">
+                  Increases holding cash &amp; Friends&apos; Reserve equally — excluded from personal Income &amp; Net Worth.
+                </p>
               </div>
 
-              <p className="text-[11px] text-muted-foreground bg-muted/40 p-2.5 rounded-xl">
-                Increases holding cash &amp; Friends&apos; Reserve equally — excluded from personal Income &amp; Net Worth.
-              </p>
-
-              <button
-                type="button"
-                disabled={busyKey === `deposit-${depositModal.member.id}`}
-                onClick={handleConfirmDeposit}
-                className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
-                style={{ backgroundColor: accentColor || "#0d9488" }}
-              >
-                {busyKey === `deposit-${depositModal.member.id}` ? "Saving..." : "Confirm Deposit"}
-              </button>
+              <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 border-t border-border/30 bg-card/95 backdrop-blur-md">
+                <button
+                  type="button"
+                  disabled={busyKey === `deposit-${depositModal.member.id}`}
+                  onClick={handleConfirmDeposit}
+                  className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
+                  style={{ backgroundColor: accentColor || "#0d9488" }}
+                >
+                  {busyKey === `deposit-${depositModal.member.id}` ? "Saving..." : "Confirm Deposit"}
+                </button>
+              </div>
             </motion.div>
           </div>
         )}
@@ -1471,16 +1478,16 @@ export default function SharedPoolsPage() {
       {/* ─── FUND MY SHARE MODAL ────────────────────────────────────────────── */}
       <AnimatePresence>
         {prefundModal && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
             <motion.div
               initial={{ y: 30, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 30, opacity: 0 }}
               role="dialog"
               aria-modal="true"
-              className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] p-5 space-y-4 border border-border/50 shadow-heavy pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-5"
+              className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] border border-border/50 shadow-heavy max-h-[90dvh] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between">
+              <div className="shrink-0 px-5 pt-5 pb-3 flex items-center justify-between border-b border-border/30">
                 <div>
                   <h3 className="font-black text-base">Fund My Annual Share</h3>
                   <p className="text-xs text-muted-foreground">
@@ -1497,77 +1504,81 @@ export default function SharedPoolsPage() {
                 </button>
               </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
-                    Source Account
-                  </label>
-                  <CustomSelect
-                    value={prefundModal.sourceAccountId}
-                    onChange={(val) =>
-                      setPrefundModal((prev) =>
-                        prev ? { ...prev, sourceAccountId: val } : null
-                      )
+              <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 space-y-4">
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      Source Account
+                    </label>
+                    <CustomSelect
+                      value={prefundModal.sourceAccountId}
+                      onChange={(val) =>
+                        setPrefundModal((prev) =>
+                          prev ? { ...prev, sourceAccountId: val } : null
+                        )
+                      }
+                      options={liquidAccounts
+                        .filter((a) => isValidUuid(a.id))
+                        .map((a) => ({
+                          value: a.id!,
+                          label:
+                            a.id === prefundModal.pool.holdingAccountId
+                              ? `${a.name} (Earmark existing balance)`
+                              : `${a.name} (${a.currencyCode})`,
+                        }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      Amount
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={prefundModal.amount}
+                      onChange={(e) =>
+                        setPrefundModal((prev) => (prev ? { ...prev, amount: e.target.value } : null))
+                      }
+                      className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
+                    />
+                  </div>
+                  <CustomDatePicker
+                    label="Transfer Date"
+                    value={prefundModal.date}
+                    onChange={(d) =>
+                      setPrefundModal((prev) => (prev ? { ...prev, date: d } : null))
                     }
-                    options={liquidAccounts
-                      .filter((a) => isValidUuid(a.id))
-                      .map((a) => ({
-                        value: a.id!,
-                        label:
-                          a.id === prefundModal.pool.holdingAccountId
-                            ? `${a.name} (Earmark existing balance)`
-                            : `${a.name} (${a.currencyCode})`,
-                      }))}
+                    accentColor={accentColor}
                   />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
-                    Amount
-                  </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    value={prefundModal.amount}
+                    type="text"
+                    placeholder="Optional note"
+                    value={prefundModal.note}
                     onChange={(e) =>
-                      setPrefundModal((prev) => (prev ? { ...prev, amount: e.target.value } : null))
+                      setPrefundModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
                     }
-                    className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
+                    className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold outline-none border border-border/50"
                   />
                 </div>
-                <CustomDatePicker
-                  label="Transfer Date"
-                  value={prefundModal.date}
-                  onChange={(d) =>
-                    setPrefundModal((prev) => (prev ? { ...prev, date: d } : null))
-                  }
-                  accentColor={accentColor}
-                />
-                <input
-                  type="text"
-                  placeholder="Optional note"
-                  value={prefundModal.note}
-                  onChange={(e) =>
-                    setPrefundModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
-                  }
-                  className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold outline-none border border-border/50"
-                />
+
+                <p className="text-[11px] text-muted-foreground bg-muted/40 p-2.5 rounded-xl">
+                  {prefundModal.sourceAccountId === prefundModal.pool.holdingAccountId
+                    ? "Earmarks funds already inside your holding account without creating a transfer."
+                    : "Records an internal transfer (not an expense). Your expense is recognized monthly as cycles bill."}
+                </p>
               </div>
 
-              <p className="text-[11px] text-muted-foreground bg-muted/40 p-2.5 rounded-xl">
-                {prefundModal.sourceAccountId === prefundModal.pool.holdingAccountId
-                  ? "Earmarks funds already inside your holding account without creating a transfer."
-                  : "Records an internal transfer (not an expense). Your expense is recognized monthly as cycles bill."}
-              </p>
-
-              <button
-                type="button"
-                disabled={busyKey === `prefund-${prefundModal.pool.id}`}
-                onClick={handleConfirmPrefund}
-                className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
-                style={{ backgroundColor: accentColor || "#0d9488" }}
-              >
-                {busyKey === `prefund-${prefundModal.pool.id}` ? "Saving..." : "Confirm Pre-Fund"}
-              </button>
+              <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 border-t border-border/30 bg-card/95 backdrop-blur-md">
+                <button
+                  type="button"
+                  disabled={busyKey === `prefund-${prefundModal.pool.id}`}
+                  onClick={handleConfirmPrefund}
+                  className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
+                  style={{ backgroundColor: accentColor || "#0d9488" }}
+                >
+                  {busyKey === `prefund-${prefundModal.pool.id}` ? "Saving..." : "Confirm Pre-Fund"}
+                </button>
+              </div>
             </motion.div>
           </div>
         )}
@@ -1578,16 +1589,16 @@ export default function SharedPoolsPage() {
         {cycleModal && cycleModalSplit && (() => {
           const cyclePoolCur = accountById.get(cycleModal.pool.holdingAccountId)?.currencyCode || currency;
           return (
-            <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
+            <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
               <motion.div
                 initial={{ y: 30, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: 30, opacity: 0 }}
                 role="dialog"
                 aria-modal="true"
-                className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] p-5 space-y-4 border border-border/50 shadow-heavy pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-5"
+                className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] border border-border/50 shadow-heavy max-h-[90dvh] flex flex-col overflow-hidden"
               >
-                <div className="flex items-center justify-between">
+                <div className="shrink-0 px-5 pt-5 pb-3 flex items-center justify-between border-b border-border/30">
                   <div>
                     <h3 className="font-black text-base">
                       Log Cycle {cycleModal.pool.cyclesCompleted + 1}/{cycleModal.pool.cyclesTotal}
@@ -1606,83 +1617,87 @@ export default function SharedPoolsPage() {
                   </button>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/40 space-y-1.5 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">My Personal Expense:</span>
-                    <span className="font-black text-rose-500">
-                      {formatCurrency(cycleModalSplit.userShareCents / 100, cyclePoolCur)}
-                    </span>
+                <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 space-y-4">
+                  <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/40 space-y-1.5 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">My Personal Expense:</span>
+                      <span className="font-black text-rose-500">
+                        {formatCurrency(cycleModalSplit.userShareCents / 100, cyclePoolCur)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Friends&apos; Pool Drawdown:</span>
+                      <span className="font-black text-teal-600 dark:text-teal-400">
+                        {formatCurrency(cycleModalSplit.friendsShareCents / 100, cyclePoolCur)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-1 border-t border-border/40">
+                      <span className="font-bold text-foreground">Total Card / Bill Charge:</span>
+                      <span className="font-black text-foreground">
+                        {formatCurrency(cycleModalSplit.cycleCostCents / 100, cyclePoolCur)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Friends&apos; Pool Drawdown:</span>
-                    <span className="font-black text-teal-600 dark:text-teal-400">
-                      {formatCurrency(cycleModalSplit.friendsShareCents / 100, cyclePoolCur)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between pt-1 border-t border-border/40">
-                    <span className="font-bold text-foreground">Total Card / Bill Charge:</span>
-                    <span className="font-black text-foreground">
-                      {formatCurrency(cycleModalSplit.cycleCostCents / 100, cyclePoolCur)}
-                    </span>
-                  </div>
-                </div>
 
-                {cycleModalSplit.shortfallCents > 0 && (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[11px] font-semibold flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>
-                      Friends&apos; reserve is short by{" "}
-                      {formatCurrency(cycleModalSplit.shortfallCents / 100, cyclePoolCur)}. The uncovered amount is
-                      absorbed into your personal share until friends top up.
-                    </span>
-                  </div>
-                )}
+                  {cycleModalSplit.shortfallCents > 0 && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[11px] font-semibold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        Friends&apos; reserve is short by{" "}
+                        {formatCurrency(cycleModalSplit.shortfallCents / 100, cyclePoolCur)}. The uncovered amount is
+                        absorbed into your personal share until friends top up.
+                      </span>
+                    </div>
+                  )}
 
-                <div className="space-y-3">
-                  <CustomDatePicker
-                    label="Billing Date"
-                    value={cycleModal.date}
-                    onChange={(d) =>
-                      setCycleModal((prev) => (prev ? { ...prev, date: d } : null))
-                    }
-                    accentColor={accentColor}
-                  />
-                  <div>
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
-                      Cycle Bill Amount
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={cycleModal.overrideCost}
-                      onChange={(e) =>
-                        setCycleModal((prev) =>
-                          prev ? { ...prev, overrideCost: e.target.value } : null
-                        )
+                  <div className="space-y-3">
+                    <CustomDatePicker
+                      label="Billing Date"
+                      value={cycleModal.date}
+                      onChange={(d) =>
+                        setCycleModal((prev) => (prev ? { ...prev, date: d } : null))
                       }
-                      className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-sm font-bold outline-none border border-border/50"
+                      accentColor={accentColor}
+                    />
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                        Cycle Bill Amount
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={cycleModal.overrideCost}
+                        onChange={(e) =>
+                          setCycleModal((prev) =>
+                            prev ? { ...prev, overrideCost: e.target.value } : null
+                          )
+                        }
+                        className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-sm font-bold outline-none border border-border/50"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Optional note"
+                      value={cycleModal.note}
+                      onChange={(e) =>
+                        setCycleModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
+                      }
+                      className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold outline-none border border-border/50"
                     />
                   </div>
-                  <input
-                    type="text"
-                    placeholder="Optional note"
-                    value={cycleModal.note}
-                    onChange={(e) =>
-                      setCycleModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
-                    }
-                    className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold outline-none border border-border/50"
-                  />
                 </div>
 
-                <button
-                  type="button"
-                  disabled={busyKey === `cycle-${cycleModal.pool.id}`}
-                  onClick={handleConfirmCycle}
-                  className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
-                  style={{ backgroundColor: accentColor || "#0d9488" }}
-                >
-                  {busyKey === `cycle-${cycleModal.pool.id}` ? "Logging..." : "Confirm & Log Bill"}
-                </button>
+                <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 border-t border-border/30 bg-card/95 backdrop-blur-md">
+                  <button
+                    type="button"
+                    disabled={busyKey === `cycle-${cycleModal.pool.id}`}
+                    onClick={handleConfirmCycle}
+                    className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
+                    style={{ backgroundColor: accentColor || "#0d9488" }}
+                  >
+                    {busyKey === `cycle-${cycleModal.pool.id}` ? "Logging..." : "Confirm & Log Bill"}
+                  </button>
+                </div>
               </motion.div>
             </div>
           );
@@ -1692,16 +1707,16 @@ export default function SharedPoolsPage() {
       {/* ─── EDIT COST (PRICE HIKE) MODAL ───────────────────────────────────── */}
       <AnimatePresence>
         {editCostModal && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
             <motion.div
               initial={{ y: 30, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 30, opacity: 0 }}
               role="dialog"
               aria-modal="true"
-              className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] p-5 space-y-4 border border-border/50 shadow-heavy pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-5"
+              className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] border border-border/50 shadow-heavy max-h-[90dvh] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between">
+              <div className="shrink-0 px-5 pt-5 pb-3 flex items-center justify-between border-b border-border/30">
                 <div>
                   <h3 className="font-black text-base">Update Cycle Cost</h3>
                   <p className="text-xs text-muted-foreground">
@@ -1717,46 +1732,50 @@ export default function SharedPoolsPage() {
                 </button>
               </div>
 
-              <div>
-                <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
-                  New Monthly / Cycle Cost
+              <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 space-y-4">
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                    New Monthly / Cycle Cost
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editCostModal.newCost}
+                    onChange={(e) =>
+                      setEditCostModal((prev) =>
+                        prev ? { ...prev, newCost: e.target.value } : null
+                      )
+                    }
+                    className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2.5 text-xs font-semibold text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editCostModal.adjustExpectations}
+                    onChange={(e) =>
+                      setEditCostModal((prev) =>
+                        prev ? { ...prev, adjustExpectations: e.target.checked } : null
+                      )
+                    }
+                    className="w-4 h-4 rounded border-border"
+                  />
+                  <span>Recalculate member expected totals so friends see top-up due</span>
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={editCostModal.newCost}
-                  onChange={(e) =>
-                    setEditCostModal((prev) =>
-                      prev ? { ...prev, newCost: e.target.value } : null
-                    )
-                  }
-                  className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
-                />
               </div>
 
-              <label className="flex items-center gap-2.5 text-xs font-semibold text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={editCostModal.adjustExpectations}
-                  onChange={(e) =>
-                    setEditCostModal((prev) =>
-                      prev ? { ...prev, adjustExpectations: e.target.checked } : null
-                    )
-                  }
-                  className="w-4 h-4 rounded border-border"
-                />
-                <span>Recalculate member expected totals so friends see top-up due</span>
-              </label>
-
-              <button
-                type="button"
-                disabled={busyKey === `edit-cost-${editCostModal.pool.id}`}
-                onClick={handleConfirmEditCost}
-                className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
-                style={{ backgroundColor: accentColor || "#0d9488" }}
-              >
-                {busyKey === `edit-cost-${editCostModal.pool.id}` ? "Saving..." : "Update Pricing"}
-              </button>
+              <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 border-t border-border/30 bg-card/95 backdrop-blur-md">
+                <button
+                  type="button"
+                  disabled={busyKey === `edit-cost-${editCostModal.pool.id}`}
+                  onClick={handleConfirmEditCost}
+                  className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
+                  style={{ backgroundColor: accentColor || "#0d9488" }}
+                >
+                  {busyKey === `edit-cost-${editCostModal.pool.id}` ? "Saving..." : "Update Pricing"}
+                </button>
+              </div>
             </motion.div>
           </div>
         )}

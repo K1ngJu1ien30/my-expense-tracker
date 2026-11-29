@@ -80,6 +80,8 @@ export function useCashbackRewards(deps: CashbackRewardsDeps) {
   const recordsRef = useRef(rawCashbackRecords);
   const accountObjectsRef = useRef(accountObjects);
   const activeUserIdRef = useRef(userId);
+  const lastLoadedUserIdRef = useRef<string | undefined>(undefined);
+  const inFlightLoadRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
   useEffect(() => {
     configsRef.current = rewardsConfigs;
@@ -128,118 +130,140 @@ export function useCashbackRewards(deps: CashbackRewardsDeps) {
   // ─── 1. Load data from local cache and cloud (keyed strictly by userId) ─
   const loadData = useCallback(async () => {
     if (!userId) {
+      lastLoadedUserIdRef.current = undefined;
+      inFlightLoadRef.current = null;
       setRewardsConfigs({});
       setRawCashbackRecords([]);
       setIsLoading(false);
       return;
     }
 
-    setRewardsConfigs({});
-    setRawCashbackRecords([]);
-    setIsLoading(true);
-
-    // 1a. Load from local cache in parallel first
-    try {
-      const [localConfigs, localRecords] = await Promise.all([
-        localforage.getItem<Record<string, CardRewardsConfig>>(configsKey),
-        localforage.getItem<CashbackRecord[]>(recordsKey),
-      ]);
-      if (activeUserIdRef.current !== userId) return;
-      if (localConfigs && typeof localConfigs === "object") {
-        setRewardsConfigs(localConfigs);
-      }
-      if (Array.isArray(localRecords)) {
-        setRawCashbackRecords(localRecords);
-      }
-    } catch (err) {
-      console.warn("[useCashbackRewards] Error reading local cache:", err);
+    if (inFlightLoadRef.current && inFlightLoadRef.current.userId === userId) {
+      return inFlightLoadRef.current.promise;
     }
 
-    // 1b. If online and authenticated, fetch both tables in parallel
-    if (!isOfflineRef.current) {
-      try {
-        const [cfgRes, recRes] = await Promise.all([
-          supabase
-            .from("credit_card_reward_configs")
-            .select("account_id,is_enabled,rules,monthly_cap,min_spend_threshold,notes")
-            .eq("user_id", userId),
-          supabase
-            .from("credit_card_cashback_records")
-            .select("id,user_id,account_id,destination_account_id,destination_type,amount,reward_date,transaction_id,note,created_at")
-            .eq("user_id", userId)
-            .order("reward_date", { ascending: false }),
-        ]);
+    const isNewUser = lastLoadedUserIdRef.current !== userId;
+    if (isNewUser) {
+      lastLoadedUserIdRef.current = userId;
+      setRewardsConfigs({});
+      setRawCashbackRecords([]);
+      setIsLoading(true);
+    }
 
-        if (activeUserIdRef.current !== userId) return;
-
-        if (!cfgRes.error && cfgRes.data) {
-          const mappedConfigs: Record<string, CardRewardsConfig> = {};
-          (cfgRes.data as RawRewardConfigRow[]).forEach((row) => {
-            let parsedRules: CardRewardsConfig["rules"] = [];
-            try {
-              parsedRules =
-                typeof row.rules === "string"
-                  ? JSON.parse(row.rules)
-                  : Array.isArray(row.rules)
-                    ? row.rules
-                    : [];
-            } catch {
-              parsedRules = [];
-            }
-            mappedConfigs[row.account_id] = {
-              accountId: row.account_id,
-              isEnabled: row.is_enabled,
-              rules: parsedRules,
-              monthlyCap: row.monthly_cap !== null ? Number(row.monthly_cap) : null,
-              minSpendThreshold:
-                row.min_spend_threshold !== null ? Number(row.min_spend_threshold) : null,
-              notes: row.notes || undefined,
-            };
-          });
-          setRewardsConfigs(mappedConfigs);
-          void localforage.setItem(configsKey, mappedConfigs).catch(() => {});
+    const run = async () => {
+      // 1a. Load from local cache in parallel on initial user load / switch
+      if (isNewUser) {
+        try {
+          const [localConfigs, localRecords] = await Promise.all([
+            localforage.getItem<Record<string, CardRewardsConfig>>(configsKey),
+            localforage.getItem<CashbackRecord[]>(recordsKey),
+          ]);
+          if (activeUserIdRef.current !== userId) return;
+          if (localConfigs && typeof localConfigs === "object") {
+            setRewardsConfigs(localConfigs);
+          }
+          if (Array.isArray(localRecords)) {
+            setRawCashbackRecords(localRecords);
+          }
+        } catch (err) {
+          console.warn("[useCashbackRewards] Error reading local cache:", err);
         }
+      }
 
-        if (!recRes.error && recRes.data) {
-          const curAccounts = accountObjectsRef.current;
-          const mappedRecords: CashbackRecord[] = (recRes.data as RawCashbackRecordRow[]).map(
-            (row) => {
-              const cardAcc = curAccounts.find(
-                (a) => a.id === row.account_id || a.name === row.account_id
-              );
-              const destAcc = curAccounts.find(
-                (a) =>
-                  a.id === row.destination_account_id || a.name === row.destination_account_id
-              );
+      // 1b. If online and authenticated, fetch both tables in parallel
+      if (!isOfflineRef.current) {
+        try {
+          const [cfgRes, recRes] = await Promise.all([
+            supabase
+              .from("credit_card_reward_configs")
+              .select("account_id,is_enabled,rules,monthly_cap,min_spend_threshold,notes")
+              .eq("user_id", userId),
+            supabase
+              .from("credit_card_cashback_records")
+              .select("id,user_id,account_id,destination_account_id,destination_type,amount,reward_date,transaction_id,note,created_at")
+              .eq("user_id", userId)
+              .order("reward_date", { ascending: false }),
+          ]);
 
-              return {
-                id: row.id,
-                userId: row.user_id,
-                cardId: row.account_id,
-                cardName: cardAcc?.name || "Credit Card",
-                amount: Number(row.amount),
-                creditDestination: row.destination_type as CashbackDestination,
-                destinationAccountId: row.destination_account_id,
-                destinationAccountName: destAcc?.name || "Account",
-                date: row.reward_date,
-                transactionId: row.transaction_id || undefined,
-                note: row.note || undefined,
-                createdAt: row.created_at,
+          if (activeUserIdRef.current !== userId) return;
+
+          if (!cfgRes.error && cfgRes.data) {
+            const mappedConfigs: Record<string, CardRewardsConfig> = {};
+            (cfgRes.data as RawRewardConfigRow[]).forEach((row) => {
+              let parsedRules: CardRewardsConfig["rules"] = [];
+              try {
+                parsedRules =
+                  typeof row.rules === "string"
+                    ? JSON.parse(row.rules)
+                    : Array.isArray(row.rules)
+                      ? row.rules
+                      : [];
+              } catch {
+                parsedRules = [];
+              }
+              mappedConfigs[row.account_id] = {
+                accountId: row.account_id,
+                isEnabled: row.is_enabled,
+                rules: parsedRules,
+                monthlyCap: row.monthly_cap !== null ? Number(row.monthly_cap) : null,
+                minSpendThreshold:
+                  row.min_spend_threshold !== null ? Number(row.min_spend_threshold) : null,
+                notes: row.notes || undefined,
               };
-            }
-          );
-          setRawCashbackRecords(mappedRecords);
-          void localforage.setItem(recordsKey, mappedRecords).catch(() => {});
-        }
-      } catch (err: unknown) {
-        // Table does not exist or network unavailable — offline cache is already loaded
-        console.warn("[useCashbackRewards] Cloud sync gracefully bypassed:", err);
-      }
-    }
+            });
+            setRewardsConfigs(mappedConfigs);
+            void localforage.setItem(configsKey, mappedConfigs).catch(() => {});
+          }
 
-    if (activeUserIdRef.current === userId) {
-      setIsLoading(false);
-    }
+          if (!recRes.error && recRes.data) {
+            const curAccounts = accountObjectsRef.current;
+            const mappedRecords: CashbackRecord[] = (recRes.data as RawCashbackRecordRow[]).map(
+              (row) => {
+                const cardAcc = curAccounts.find(
+                  (a) => a.id === row.account_id || a.name === row.account_id
+                );
+                const destAcc = curAccounts.find(
+                  (a) =>
+                    a.id === row.destination_account_id || a.name === row.destination_account_id
+                );
+
+                return {
+                  id: row.id,
+                  userId: row.user_id,
+                  cardId: row.account_id,
+                  cardName: cardAcc?.name || "Credit Card",
+                  amount: Number(row.amount),
+                  creditDestination: row.destination_type as CashbackDestination,
+                  destinationAccountId: row.destination_account_id,
+                  destinationAccountName: destAcc?.name || "Account",
+                  date: row.reward_date,
+                  transactionId: row.transaction_id || undefined,
+                  note: row.note || undefined,
+                  createdAt: row.created_at,
+                };
+              }
+            );
+            setRawCashbackRecords(mappedRecords);
+            void localforage.setItem(recordsKey, mappedRecords).catch(() => {});
+          }
+        } catch (err: unknown) {
+          // Table does not exist or network unavailable — offline cache is already loaded
+          console.warn("[useCashbackRewards] Cloud sync gracefully bypassed:", err);
+        }
+      }
+
+      if (activeUserIdRef.current === userId) {
+        setIsLoading(false);
+      }
+    };
+
+    const promise = run().finally(() => {
+      if (inFlightLoadRef.current?.promise === promise) {
+        inFlightLoadRef.current = null;
+      }
+    });
+    inFlightLoadRef.current = { userId, promise };
+    return promise;
   }, [userId, configsKey, recordsKey, isOfflineRef]);
 
   useEffect(() => {
@@ -420,18 +444,34 @@ export function useCashbackRewards(deps: CashbackRewardsDeps) {
           return { success: true, record: normalizedRecord };
         }
 
-        if (rpcErr && rpcErr.code === "42883") {
+        if (rpcErr) {
+          const errMsg = (rpcErr.message || "").toLowerCase();
+          const isMissingRpc =
+            rpcErr.code === "PGRST202" ||
+            (rpcErr.code === "42883" && errMsg.includes("post_credit_card_cashback")) ||
+            (errMsg.includes("post_credit_card_cashback") &&
+              (errMsg.includes("does not exist") || errMsg.includes("could not find")));
+          if (isMissingRpc) {
+            return {
+              success: false,
+              error:
+                "Database migration required: please execute 011_cashback_persistence_and_integrity.sql in Supabase to enable atomic cashback posting.",
+            };
+          }
+          console.error("[useCashbackRewards] RPC post_credit_card_cashback error:", rpcErr);
+          const detailedError = rpcErr.code
+            ? `[${rpcErr.code}] ${rpcErr.message || "Failed to record cashback on cloud."}`
+            : rpcErr.message || "Failed to record cashback on cloud.";
           return {
             success: false,
-            error:
-              "Database migration required: please execute 011_cashback_persistence_and_integrity.sql in Supabase to enable atomic cashback posting.",
+            error: detailedError,
           };
         }
 
-        console.error("[useCashbackRewards] RPC post_credit_card_cashback error:", rpcErr);
+        console.error("[useCashbackRewards] RPC post_credit_card_cashback unexpected response:", rpcRes);
         return {
           success: false,
-          error: rpcErr?.message || "Failed to record cashback on cloud.",
+          error: "Failed to record cashback on cloud.",
         };
       } catch (err: unknown) {
         console.error("[useCashbackRewards] Network error during cashback posting:", err);

@@ -56,7 +56,7 @@ export default function ProfilePage() {
     userName, setUserName,
     currency, setCurrency,
     categories, setCategories, addCategory, deleteCategory,
-    accounts, accountObjects, reorderAccounts, addAccount, addCreditCardAccount, updateCreditCardDetails, renameAccount, deleteAccount, toggleArchiveAccount,
+    accounts, accountObjects, reorderAccounts, addAccount, addCreditCardAccount, updateAccount, updateCreditCardDetails, renameAccount, deleteAccount, toggleArchiveAccount,
     accentColor, setAccentColor, confirmAction,
     triggerToast,
     transactions, subscriptions, goals, utilities,
@@ -908,6 +908,7 @@ export default function ProfilePage() {
             deleteAccount={deleteAccount}
             addAccount={addAccount}
             addCreditCardAccount={addCreditCardAccount}
+            updateAccount={updateAccount}
             updateCreditCardDetails={updateCreditCardDetails}
             confirmAction={confirmAction}
             triggerToast={triggerToast}

@@ -136,6 +136,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
   const cyclesRef = useRef(sharedPoolCycles);
   const activeUserIdRef = useRef(userId);
   const lastLoadedUserIdRef = useRef<string | undefined>(undefined);
+  const inFlightLoadRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
   useEffect(() => {
     poolsRef.current = sharedPools;
@@ -219,6 +220,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
   const loadData = useCallback(async () => {
     if (!userId) {
       lastLoadedUserIdRef.current = undefined;
+      inFlightLoadRef.current = null;
       poolsRef.current = [];
       membersRef.current = [];
       cyclesRef.current = [];
@@ -229,7 +231,12 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       return;
     }
 
-    if (lastLoadedUserIdRef.current !== userId) {
+    if (inFlightLoadRef.current && inFlightLoadRef.current.userId === userId) {
+      return inFlightLoadRef.current.promise;
+    }
+
+    const isNewUser = lastLoadedUserIdRef.current !== userId;
+    if (isNewUser) {
       lastLoadedUserIdRef.current = userId;
       poolsRef.current = [];
       membersRef.current = [];
@@ -237,91 +244,103 @@ export function useSharedPools(deps: SharedPoolsDeps) {
       setSharedPools([]);
       setSharedPoolMembers([]);
       setSharedPoolCycles([]);
+      setIsLoading(true);
     }
 
-    setIsLoading(true);
-    try {
-      const [localPools, localMembers, localCycles] = await Promise.all([
-        localforage.getItem<SharedPool[]>(poolsKey),
-        localforage.getItem<SharedPoolMember[]>(membersKey),
-        localforage.getItem<SharedPoolCycle[]>(cyclesKey),
-      ]);
+    const run = async () => {
+      if (isNewUser) {
+        try {
+          const [localPools, localMembers, localCycles] = await Promise.all([
+            localforage.getItem<SharedPool[]>(poolsKey),
+            localforage.getItem<SharedPoolMember[]>(membersKey),
+            localforage.getItem<SharedPoolCycle[]>(cyclesKey),
+          ]);
 
-      if (activeUserIdRef.current !== userId) return;
+          if (activeUserIdRef.current !== userId) return;
 
-      if (Array.isArray(localPools)) {
-        poolsRef.current = localPools;
-        setSharedPools(localPools);
-      }
-      if (Array.isArray(localMembers)) {
-        membersRef.current = localMembers;
-        setSharedPoolMembers(localMembers);
-      }
-      if (Array.isArray(localCycles)) {
-        cyclesRef.current = localCycles;
-        setSharedPoolCycles(localCycles);
-      }
-    } catch (err) {
-      console.warn("[SharedPools] Failed to read local cache:", err);
-    }
-
-    if (!isOfflineRef.current) {
-      try {
-        const [poolsRes, membersRes, cyclesRes] = await Promise.all([
-          supabase
-            .from("shared_pools")
-            .select("*")
-            .eq("user_id", userId)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("shared_pool_members")
-            .select("*")
-            .eq("user_id", userId)
-            .order("is_self", { ascending: false })
-            .order("created_at", { ascending: true }),
-          supabase
-            .from("shared_pool_cycles")
-            .select("*")
-            .eq("user_id", userId)
-            .order("cycle_number", { ascending: false }),
-        ]);
-
-        if (activeUserIdRef.current !== userId) return;
-
-        if (!poolsRes.error && Array.isArray(poolsRes.data)) {
-          const mapped = (poolsRes.data as RawSharedPoolRow[]).map(mapPoolRow);
-          poolsRef.current = mapped;
-          setSharedPools(mapped);
-          void localforage.setItem(poolsKey, mapped).catch(() => { });
-        } else if (poolsRes.error && !isMissingTableOrColumnError(poolsRes.error.code)) {
-          console.warn("[SharedPools] Failed to fetch pools:", poolsRes.error);
+          if (Array.isArray(localPools)) {
+            poolsRef.current = localPools;
+            setSharedPools(localPools);
+          }
+          if (Array.isArray(localMembers)) {
+            membersRef.current = localMembers;
+            setSharedPoolMembers(localMembers);
+          }
+          if (Array.isArray(localCycles)) {
+            cyclesRef.current = localCycles;
+            setSharedPoolCycles(localCycles);
+          }
+        } catch (err) {
+          console.warn("[SharedPools] Failed to read local cache:", err);
         }
-
-        if (!membersRes.error && Array.isArray(membersRes.data)) {
-          const mapped = (membersRes.data as RawSharedPoolMemberRow[]).map(mapMemberRow);
-          membersRef.current = mapped;
-          setSharedPoolMembers(mapped);
-          void localforage.setItem(membersKey, mapped).catch(() => { });
-        } else if (membersRes.error && !isMissingTableOrColumnError(membersRes.error.code)) {
-          console.warn("[SharedPools] Failed to fetch pool members:", membersRes.error);
-        }
-
-        if (!cyclesRes.error && Array.isArray(cyclesRes.data)) {
-          const mapped = (cyclesRes.data as RawSharedPoolCycleRow[]).map(mapCycleRow);
-          cyclesRef.current = mapped;
-          setSharedPoolCycles(mapped);
-          void localforage.setItem(cyclesKey, mapped).catch(() => { });
-        } else if (cyclesRes.error && !isMissingTableOrColumnError(cyclesRes.error.code)) {
-          console.warn("[SharedPools] Failed to fetch pool cycles:", cyclesRes.error);
-        }
-      } catch (err) {
-        console.warn("[SharedPools] Cloud sync error (keeping cached data):", err);
       }
-    }
 
-    if (activeUserIdRef.current === userId) {
-      setIsLoading(false);
-    }
+      if (!isOfflineRef.current) {
+        try {
+          const [poolsRes, membersRes, cyclesRes] = await Promise.all([
+            supabase
+              .from("shared_pools")
+              .select("*")
+              .eq("user_id", userId)
+              .order("created_at", { ascending: false }),
+            supabase
+              .from("shared_pool_members")
+              .select("*")
+              .eq("user_id", userId)
+              .order("is_self", { ascending: false })
+              .order("created_at", { ascending: true }),
+            supabase
+              .from("shared_pool_cycles")
+              .select("*")
+              .eq("user_id", userId)
+              .order("cycle_number", { ascending: false }),
+          ]);
+
+          if (activeUserIdRef.current !== userId) return;
+
+          if (!poolsRes.error && Array.isArray(poolsRes.data)) {
+            const mapped = (poolsRes.data as RawSharedPoolRow[]).map(mapPoolRow);
+            poolsRef.current = mapped;
+            setSharedPools(mapped);
+            void localforage.setItem(poolsKey, mapped).catch(() => { });
+          } else if (poolsRes.error && !isMissingTableOrColumnError(poolsRes.error.code)) {
+            console.warn("[SharedPools] Failed to fetch pools:", poolsRes.error);
+          }
+
+          if (!membersRes.error && Array.isArray(membersRes.data)) {
+            const mapped = (membersRes.data as RawSharedPoolMemberRow[]).map(mapMemberRow);
+            membersRef.current = mapped;
+            setSharedPoolMembers(mapped);
+            void localforage.setItem(membersKey, mapped).catch(() => { });
+          } else if (membersRes.error && !isMissingTableOrColumnError(membersRes.error.code)) {
+            console.warn("[SharedPools] Failed to fetch pool members:", membersRes.error);
+          }
+
+          if (!cyclesRes.error && Array.isArray(cyclesRes.data)) {
+            const mapped = (cyclesRes.data as RawSharedPoolCycleRow[]).map(mapCycleRow);
+            cyclesRef.current = mapped;
+            setSharedPoolCycles(mapped);
+            void localforage.setItem(cyclesKey, mapped).catch(() => { });
+          } else if (cyclesRes.error && !isMissingTableOrColumnError(cyclesRes.error.code)) {
+            console.warn("[SharedPools] Failed to fetch pool cycles:", cyclesRes.error);
+          }
+        } catch (err) {
+          console.warn("[SharedPools] Cloud sync error (keeping cached data):", err);
+        }
+      }
+
+      if (activeUserIdRef.current === userId) {
+        setIsLoading(false);
+      }
+    };
+
+    const promise = run().finally(() => {
+      if (inFlightLoadRef.current?.promise === promise) {
+        inFlightLoadRef.current = null;
+      }
+    });
+    inFlightLoadRef.current = { userId, promise };
+    return promise;
   }, [userId, isOfflineRef, poolsKey, membersKey, cyclesKey]);
 
   useEffect(() => {

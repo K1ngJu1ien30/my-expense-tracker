@@ -7,6 +7,14 @@ import { supabase } from "../supabase";
 import type { Account, AccountKind, CreditCardDetails } from "../types";
 import { getUserDataCacheKey, getUserMetaCacheKey } from "../cacheKeys";
 
+export const NON_CREDIT_CARD_ACCOUNT_KINDS: readonly AccountKind[] = [
+  "bank",
+  "savings",
+  "ewallet",
+  "cash",
+  "investment",
+];
+
 const DEFAULT_ACCOUNTS: Account[] = [
   { id: "default-bank", name: "Bank", currencyCode: "RM", isArchived: false, kind: "bank", openingBalance: 0 },
   { id: "default-cash", name: "Cash", currencyCode: "RM", isArchived: false, kind: "cash", openingBalance: 0 },
@@ -350,12 +358,69 @@ export function useAccountsState(session: Session | null) {
   );
 
   const updateAccount = useCallback(
-    (nameOrId: string, patch: Partial<Account>) =>
-      handleUpdateAccounts(
-        accountObjects.map(a =>
-          a.id === nameOrId || a.name === nameOrId ? { ...a, ...patch } : a
-        )
-      ),
+    async (
+      nameOrId: string,
+      patch: Partial<Account>
+    ): Promise<{ success: boolean; error?: string }> => {
+      const target = accountObjects.find(
+        (a) => a.id === nameOrId || a.name === nameOrId
+      );
+      if (!target) {
+        return { success: false, error: "Account not found." };
+      }
+
+      let sanitizedName: string | undefined;
+      if (patch.name !== undefined) {
+        const trimmed = patch.name.trim();
+        if (!trimmed) {
+          return { success: false, error: "Account name cannot be empty." };
+        }
+        const isDuplicate = accountObjects.some(
+          (a) =>
+            a !== target &&
+            a.name.trim().toLowerCase() === trimmed.toLowerCase()
+        );
+        if (isDuplicate) {
+          return {
+            success: false,
+            error: `An account named "${trimmed}" already exists.`,
+          };
+        }
+        sanitizedName = trimmed;
+      }
+
+      const currentKind: AccountKind = target.kind || "bank";
+      if (patch.kind !== undefined && patch.kind !== currentKind) {
+        if (currentKind === "credit_card") {
+          return {
+            success: false,
+            error: "Credit card accounts cannot be converted to another account type.",
+          };
+        }
+        if (
+          patch.kind === "credit_card" ||
+          !NON_CREDIT_CARD_ACCOUNT_KINDS.includes(patch.kind)
+        ) {
+          return {
+            success: false,
+            error: "Accounts cannot be converted into a credit card.",
+          };
+        }
+      }
+
+      const nextAccounts = accountObjects.map((a) =>
+        a === target
+          ? {
+              ...a,
+              ...patch,
+              ...(sanitizedName !== undefined ? { name: sanitizedName } : {}),
+            }
+          : a
+      );
+
+      await handleUpdateAccounts(nextAccounts);
+      return { success: true };
+    },
     [accountObjects, handleUpdateAccounts]
   );
 

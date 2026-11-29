@@ -133,7 +133,7 @@ type AppContextType = {
     cardColor?: string | null;
     reminderDaysBefore?: number;
   }) => Promise<void>;
-  updateAccount: (nameOrId: string, patch: Partial<Account>) => void;
+  updateAccount: (nameOrId: string, patch: Partial<Account>) => Promise<{ success: boolean; error?: string }>;
   updateCreditCardDetails: (accountId: string, patch: Partial<CreditCardDetails>) => Promise<void>;
   renameAccount: (old: string, next: string) => void;
   deleteAccount: (
@@ -276,6 +276,7 @@ type AppContextType = {
   }) => Promise<{ success: boolean; error?: string }>;
   deleteSharedPool: (poolId: string) => Promise<{ success: boolean; error?: string }>;
   refreshSharedPoolsData: () => Promise<void>;
+  refreshAllData: () => Promise<void>;
 };
 
 /**
@@ -499,9 +500,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // clobbers local adds, edits, deletes, restores, repayments, or cashback.
   const localTxTracker = useMemo(() => createLocalTxTracker(), []);
 
-  // Forward-declared refs to flush offline statements & refresh pools on reconnect
+  // Forward-declared refs to flush offline statements & refresh secondary modules on sync/reconnect
   const refreshPaymentsDataRef = React.useRef<(() => Promise<void>) | null>(null);
   const refreshSharedPoolsDataRef = React.useRef<(() => Promise<void>) | null>(null);
+  const reloadCashbackDataRef = React.useRef<(() => Promise<void>) | null>(null);
 
   // ─── Planning state (goals + plannerItems + their CRUD) ─────────────────
   const {
@@ -588,9 +590,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     onOnlineReconnect: () => {
       void refreshPaymentsDataRef.current?.();
       void refreshSharedPoolsDataRef.current?.();
+      void reloadCashbackDataRef.current?.();
+    },
+    onRefreshSecondary: async () => {
+      await Promise.allSettled([
+        refreshPaymentsDataRef.current?.(),
+        refreshSharedPoolsDataRef.current?.(),
+        reloadCashbackDataRef.current?.(),
+      ]);
     },
   });
   void _syncOfflineQueue;
+
+  const refreshAllData = useCallback(async () => {
+    if (session?.user) {
+      await refreshData(session.user);
+    }
+  }, [session?.user, refreshData]);
 
   // Keep isOfflineRef synced with the live isOffline state for lazy reads
   // inside useMoneyState callbacks.
@@ -650,6 +666,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     cashbackRecords,
     saveRewardsConfig,
     recordConfirmedCashback,
+    reloadCashbackData,
   } = useCashbackRewards({
     session,
     isOfflineRef,
@@ -659,6 +676,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTransactions,
     triggerToast,
   });
+
+  useEffect(() => {
+    reloadCashbackDataRef.current = reloadCashbackData;
+  }, [reloadCashbackData]);
 
   // ─── Prepaid Shared Subscription Pools ──────────────────────────────────
   const {
@@ -1021,7 +1042,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sharedPools, sharedPoolMembers, sharedPoolCycles,
       createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
       logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost,
-      deleteSharedPool, refreshSharedPoolsData,
+      deleteSharedPool, refreshSharedPoolsData, refreshAllData,
       isGodMode, derryActive, triggerDerry,
     }),
     [
@@ -1063,7 +1084,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sharedPools, sharedPoolMembers, sharedPoolCycles,
       createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
       logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost,
-      deleteSharedPool, refreshSharedPoolsData,
+      deleteSharedPool, refreshSharedPoolsData, refreshAllData,
       isGodMode, derryActive, triggerDerry,
     ]
   );

@@ -172,6 +172,27 @@ export function extractMaxUpdatedAt(rows: Transaction[]): string | null {
 }
 
 /**
+ * Compares two server-returned ISO timestamps and returns the strictly newer
+ * raw timestamp string without ever substituting client device clock time.
+ */
+export function pickLatestIso(
+  a: string | null | undefined,
+  b: string | null | undefined
+): string | null {
+  const msA = a ? Date.parse(a) : NaN;
+  const msB = b ? Date.parse(b) : NaN;
+  const validA = !Number.isNaN(msA);
+  const validB = !Number.isNaN(msB);
+
+  if (validA && validB) {
+    return msB > msA ? b! : a!;
+  }
+  if (validB) return b!;
+  if (validA) return a!;
+  return null;
+}
+
+/**
  * Incremental delta fetch for warm launches (requires Migration 015 `updated_at`).
  *
  * Intentionally includes soft-deleted rows (`deleted_at IS NOT NULL`) so

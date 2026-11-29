@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -10,6 +10,7 @@ import TransactionModal from "./TransactionModal";
 import AuthGate from "./AuthGate";
 import DesktopSidebar from "./DesktopSidebar";
 import { useAppContext, useAppData } from "@/lib/context";
+import { NativeHaptics } from "@/lib/haptics";
 
 // Lazy-load secondary/auth modals so they do not bloat the initial cold-start chunk
 const CreditCardPaymentModal = dynamic(() => import("./CreditCardPaymentModal"), { ssr: false });
@@ -78,6 +79,130 @@ function VolatileStatusOverlays({ unauthenticated = false }: { unauthenticated?:
         )}
       </AnimatePresence>
     </>
+  );
+}
+
+/**
+ * Isolated pull-to-refresh controller subscribing to volatile `isOffline` /
+ * `isSyncing` so `AppLayout` and page children do not re-render on sync ticks.
+ */
+function PullToRefreshController({
+  scrollContainerRef,
+}: {
+  scrollContainerRef: React.RefObject<HTMLElement | null>;
+}) {
+  const { refreshAllData, isOffline, isSyncing } = useAppContext();
+  const [pullDistance, setPullDistance] = useState(0);
+  const stateRef = useRef({
+    isOffline,
+    isSyncing,
+    refreshAllData,
+    pullDistance: 0,
+  });
+
+  useEffect(() => {
+    stateRef.current = {
+      isOffline,
+      isSyncing,
+      refreshAllData,
+      pullDistance,
+    };
+  }, [isOffline, isSyncing, refreshAllData, pullDistance]);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const THRESHOLD_PX = 72;
+    const MAX_PULL_PX = 104;
+    let tracking = false;
+    let startX = 0;
+    let startY = 0;
+
+    const hasScrolledAncestor = (target: EventTarget | null): boolean => {
+      let node = target instanceof HTMLElement ? target : null;
+      while (node && node !== el) {
+        if (node.scrollTop > 0) return true;
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      tracking = false;
+      if (e.touches.length !== 1) return;
+      const s = stateRef.current;
+      if (s.isOffline || s.isSyncing) return;
+      if (el.scrollTop > 0 || window.scrollY > 0) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (hasScrolledAncestor(e.target)) return;
+
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) {
+        if (stateRef.current.pullDistance > 0) {
+          stateRef.current.pullDistance = 0;
+          setPullDistance(0);
+        }
+        if (dy < -8 || Math.abs(dx) > 16) tracking = false;
+        return;
+      }
+
+      if (dy > 12 && dy > Math.abs(dx) * 1.5) {
+        const clamped = Math.min(MAX_PULL_PX, (dy - 12) * 0.55);
+        stateRef.current.pullDistance = clamped;
+        setPullDistance(clamped);
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (!tracking) return;
+      tracking = false;
+      const finalPull = stateRef.current.pullDistance;
+      stateRef.current.pullDistance = 0;
+      setPullDistance(0);
+
+      if (finalPull >= THRESHOLD_PX && !stateRef.current.isOffline && !stateRef.current.isSyncing) {
+        NativeHaptics.lightTick();
+        void stateRef.current.refreshAllData();
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [scrollContainerRef]);
+
+  if (pullDistance <= 4) return null;
+
+  const ready = pullDistance >= 72;
+  return (
+    <div
+      aria-hidden="true"
+      style={{ transform: `translate(-50%, ${Math.min(48, pullDistance * 0.55)}px)` }}
+      className="fixed top-[calc(0.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] left-1/2 z-[45] flex items-center gap-1.5 px-3 py-1 rounded-full bg-card/95 text-foreground border border-border/60 backdrop-blur-md shadow-md text-[11px] font-bold pointer-events-none"
+    >
+      <RefreshCw
+        className={`w-3 h-3 shrink-0 transition-transform ${ready ? "rotate-180 text-primary" : "text-muted-foreground"}`}
+      />
+      <span>{ready ? "Release to refresh" : "Pull to refresh"}</span>
+    </div>
   );
 }
 
@@ -177,6 +302,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     closeCreditCardPayment,
   } = useAppData();
   const pathname = usePathname();
+  const mainRef = useRef<HTMLElement | null>(null);
 
   // Global desktop keyboard shortcut: Press "N" to quickly add transaction
   // Disabled when unauthenticated or when AuthGate PIN lock is active.
@@ -333,7 +459,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
         {/* Main Content Canvas */}
         <div className="flex-1 min-w-0 flex flex-col min-h-[100dvh]">
-          <main className="flex-1 w-full overflow-y-auto hide-scrollbar relative pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[calc(7rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] lg:pt-0 lg:pb-12">
+          <PullToRefreshController scrollContainerRef={mainRef} />
+          <main
+            ref={mainRef}
+            className="flex-1 w-full overflow-y-auto hide-scrollbar relative pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[calc(7rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] lg:pt-0 lg:pb-12"
+          >
             <div className="w-full max-w-7xl mx-auto">
               {children}
             </div>

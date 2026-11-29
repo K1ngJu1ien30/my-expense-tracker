@@ -17,11 +17,13 @@ import {
   CreditCard,
   TrendingUp,
   ShieldAlert,
+  Lock,
 } from "lucide-react";
 import type { Account, AccountKind, CreditCardDetails } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { NativeHaptics } from "@/lib/haptics";
 import { useAppData } from "@/lib/context";
+import { NON_CREDIT_CARD_ACCOUNT_KINDS } from "@/lib/hooks/useAccountsState";
 import {
   checkAccountDependencies,
   AccountDependencyResult,
@@ -53,11 +55,12 @@ export function ManageAccountsModal({
   accounts,
   accountObjects,
   reorderAccounts,
-  renameAccount,
+  renameAccount: _renameAccount,
   toggleArchiveAccount,
   deleteAccount,
   addAccount,
   addCreditCardAccount,
+  updateAccount,
   updateCreditCardDetails,
   confirmAction: _confirmAction,
   triggerToast,
@@ -85,6 +88,7 @@ export function ManageAccountsModal({
     cardColor?: string | null;
     reminderDaysBefore?: number;
   }) => Promise<void>;
+  updateAccount?: (nameOrId: string, patch: Partial<Account>) => Promise<{ success: boolean; error?: string }> | void;
   updateCreditCardDetails?: (accountId: string, patch: Partial<CreditCardDetails>) => Promise<void>;
   confirmAction: (title: string, message: string, onConfirm: () => void) => void;
   triggerToast: (msg: string) => void;
@@ -97,6 +101,7 @@ export function ManageAccountsModal({
   const [newAccountOpeningBalance, setNewAccountOpeningBalance] = useState("");
   const [editingAccount, setEditingAccount] = useState<string | null>(null);
   const [editingAccountVal, setEditingAccountVal] = useState("");
+  const [editingAccountKind, setEditingAccountKind] = useState<AccountKind>("bank");
   const [nameError, setNameError] = useState<string | null>(null);
 
   // Credit card specific fields
@@ -118,7 +123,10 @@ export function ManageAccountsModal({
     utilities,
     cashbackRecords,
     sharedPools,
+    updateAccount: contextUpdateAccount,
   } = useAppData();
+
+  const resolvedUpdateAccount = updateAccount || contextUpdateAccount;
 
   const poolReservesMap = useMemo(
     () => computeAccountPoolReserves(sharedPools),
@@ -181,12 +189,13 @@ export function ManageAccountsModal({
       if (e.key === "Escape") {
         if (blockedDep) setBlockedDep(null);
         else if (emptyDeleteTarget) setEmptyDeleteTarget(null);
+        else if (editingAccount) setEditingAccount(null);
         else onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [blockedDep, emptyDeleteTarget, onClose]);
+  }, [blockedDep, emptyDeleteTarget, editingAccount, onClose]);
 
   const archived = accountObjects.filter((a) => a.isArchived);
 
@@ -309,17 +318,15 @@ export function ManageAccountsModal({
     }
   };
 
-  const commitRename = (oldName: string) => {
+  const commitEdit = async (oldName: string, accObj?: Account) => {
     const next = editingAccountVal.trim();
     if (!next) {
       NativeHaptics.errorShake();
       triggerToast("⚠️ Account name cannot be empty.");
       return;
     }
-    if (next.toLowerCase() === oldName.trim().toLowerCase()) {
-      setEditingAccount(null);
-      return;
-    }
+
+    const nameChanged = next.toLowerCase() !== oldName.trim().toLowerCase() || next !== oldName;
     const isDuplicate = accountObjects.some(
       (a) => a.name.trim().toLowerCase() === next.toLowerCase() && a.name !== oldName
     );
@@ -328,10 +335,49 @@ export function ManageAccountsModal({
       triggerToast(`⚠️ An account named "${next}" already exists.`);
       return;
     }
-    renameAccount(oldName, next);
+
+    const currentKind: AccountKind = accObj?.kind || "bank";
+    const isCreditCard = currentKind === "credit_card";
+    const kindChanged = !isCreditCard && editingAccountKind !== currentKind;
+
+    if (!nameChanged && !kindChanged) {
+      setEditingAccount(null);
+      return;
+    }
+
+    if (
+      kindChanged &&
+      editingAccountKind === "investment" &&
+      accObj?.id &&
+      sharedPools.some((p) => p.holdingAccountId === accObj.id && p.status !== "completed")
+    ) {
+      NativeHaptics.errorShake();
+      triggerToast("Cannot switch an active Shared Pool holding account to Investment — keep it as a liquid account.");
+      return;
+    }
+
+    const targetKey = accObj?.id || oldName;
+    const patch: Partial<Account> = {
+      name: next,
+      ...(!isCreditCard ? { kind: editingAccountKind } : {}),
+    };
+
+    const res = await resolvedUpdateAccount(targetKey, patch);
+    if (res && !res.success) {
+      NativeHaptics.errorShake();
+      triggerToast(`⚠️ ${res.error || "Failed to update account."}`);
+      return;
+    }
+
     NativeHaptics.successMedium();
     setEditingAccount(null);
-    triggerToast("Account renamed!");
+    if (nameChanged && kindChanged) {
+      triggerToast("Account updated!");
+    } else if (kindChanged) {
+      triggerToast("Account type updated!");
+    } else {
+      triggerToast("Account renamed!");
+    }
   };
 
   return (
@@ -388,24 +434,74 @@ export function ManageAccountsModal({
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <GripVertical className="w-4 h-4 text-muted-foreground/50 shrink-0" aria-hidden="true" />
                     {editingAccount === accName ? (
-                      <div className="flex items-center gap-2 flex-1">
-                        <input
-                          autoFocus
-                          value={editingAccountVal}
-                          onChange={(e) => setEditingAccountVal(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter") commitRename(accName); }}
-                          aria-label={`Rename ${accName}`}
-                          className="flex-1 bg-muted px-2 py-1 rounded-lg text-sm font-semibold outline-none text-foreground border border-border"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => commitRename(accName)}
-                          aria-label="Save rename"
-                          style={{ backgroundColor: accentColor }}
-                          className="p-1.5 text-white rounded-lg shrink-0"
-                        >
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
+                      <div
+                        className="flex flex-col gap-2 flex-1 min-w-0"
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            autoFocus
+                            value={editingAccountVal}
+                            onChange={(e) => setEditingAccountVal(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") void commitEdit(accName, accObj); }}
+                            aria-label={`Rename ${accName}`}
+                            className="flex-1 min-w-0 bg-muted px-2.5 py-1.5 rounded-lg text-sm font-semibold outline-none text-foreground border border-border"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void commitEdit(accName, accObj)}
+                            aria-label="Save account changes"
+                            style={{ backgroundColor: accentColor }}
+                            className="p-1.5 text-white rounded-lg shrink-0"
+                          >
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingAccount(null)}
+                            aria-label="Cancel edit"
+                            className="p-1.5 bg-muted text-muted-foreground hover:text-foreground rounded-lg shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        {accObj?.kind === "credit_card" ? (
+                          <div className="inline-flex items-center gap-1.5 self-start text-[10px] font-semibold px-2 py-1 rounded-md bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>Credit Card · Type locked</span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {ACCOUNT_KINDS.filter((k) =>
+                              NON_CREDIT_CARD_ACCOUNT_KINDS.includes(k.kind)
+                            ).map((item) => {
+                              const Icon = item.icon;
+                              const isSelected = editingAccountKind === item.kind;
+                              return (
+                                <button
+                                  key={item.kind}
+                                  type="button"
+                                  onClick={() => setEditingAccountKind(item.kind)}
+                                  style={
+                                    isSelected
+                                      ? { backgroundColor: `${accentColor}1F`, borderColor: accentColor }
+                                      : {}
+                                  }
+                                  className={cn(
+                                    "flex items-center gap-1 py-1 px-2 text-[10px] font-bold rounded-md border transition-all",
+                                    isSelected
+                                      ? "border-primary text-foreground font-black"
+                                      : "bg-muted/40 border-border/60 text-muted-foreground hover:bg-muted"
+                                  )}
+                                >
+                                  <Icon className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                                  <span>{item.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="flex flex-col flex-1 min-w-0">
@@ -490,8 +586,12 @@ export function ManageAccountsModal({
                     <div className="flex items-center gap-1 shrink-0 ml-2">
                       <button
                         type="button"
-                        aria-label={`Rename ${accName}`}
-                        onClick={() => { setEditingAccount(accName); setEditingAccountVal(accName); }}
+                        aria-label={`Edit ${accName}`}
+                        onClick={() => {
+                          setEditingAccount(accName);
+                          setEditingAccountVal(accName);
+                          setEditingAccountKind(accObj?.kind || "bank");
+                        }}
                         className="text-muted-foreground hover:text-primary transition-colors p-1.5"
                       >
                         <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
