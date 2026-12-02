@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [4.1.1] - 2026-12-02
+
+A targeted usability and lifecycle release for **Shared Pools**, adding recurring billing-day editing and safe two-mode deletion for active or completed pools.
+
+### Added
+- **Shared Pool Settings Editing (`app/hub/shared-pools/page.tsx`, `lib/hooks/useSharedPools.ts`)**:
+  - Upgraded the pencil edit modal to **Edit Pool Settings**, allowing users to edit **Pool Name**, **Expense Category**, **Recurring Billing Day (1–31)** (with live **Next scheduled bill** preview), and **Cycle Cost** (with optional member expectation recalculation).
+  - Added atomic `public.update_shared_pool_settings` RPC with graceful client RLS fallback if Migration `019` has not yet been applied.
+- **Two-Mode Shared Pool Deletion (`app/hub/shared-pools/page.tsx`, `lib/hooks/useSharedPools.ts`)**:
+  - Enabled the **Delete** button on all Shared Pools (`collecting`, `active`, and `completed`) without requiring all members to be marked paid or all cycles completed first.
+  - Empty pools still delete after a single confirmation (`empty_only`), while pools with recorded deposits or cycles present a two-mode choice:
+    - **Delete & Reverse All Entries (`reverse_all`)**: Atomically soft-deletes all linked pool transactions and restores account balances (guarded against closed credit card statements and repayments).
+    - **Delete Pool & Keep Transactions (`keep_history`)**: Removes the pool and frees reserved cash while detaching `pool_id` (preserving `pool_entry_type` classification) so past bank/card history stays intact.
+- **Migration 019 (`supabase/migrations/019_shared_pool_edit_and_delete.sql`) & `supabase/schema.sql` Sync**:
+  - Added `public.update_shared_pool_settings` and upgraded `public.delete_shared_pool(p_pool_id, p_mode)` with `SET search_path = public, auth, extensions`, deterministic `FOR UPDATE` locking, `PUBLIC`/`anon` execute revocations, and `NOTIFY pgrst, 'reload schema';`.
+
+### Changed
+- **Release & Android Packaging**:
+  - Bumped application version to `4.1.1` (`package.json`, `package-lock.json`, Profile footer) and Android `versionName = "4.1.1"` / `versionCode = 40002` in `android/app/build.gradle`.
+
+---
+
 ## [4.1.0] - 2026-11-29
 
 A reliability and polish release hardening cross-device delta sync, PostgreSQL RPC `search_path` / trigger integrity, mobile Shared Pools modal ergonomics, safe account type editing, and module customization.

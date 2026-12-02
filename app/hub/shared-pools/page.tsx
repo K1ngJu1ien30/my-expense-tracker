@@ -59,7 +59,7 @@ export default function SharedPoolsPage() {
     recordPoolSelfPrefund,
     logSharedPoolCycle,
     undoLastSharedPoolCycle,
-    updateSharedPoolCost,
+    updateSharedPoolSettings,
     deleteSharedPool,
   } = useAppData();
 
@@ -425,29 +425,64 @@ export default function SharedPoolsPage() {
     }
   };
 
-  // 4. Edit Cost / Price Hike Modal
-  const [editCostModal, setEditCostModal] = useState<{
+  // 4. Edit Pool Settings Modal (Name, Category, Recurring Billing Day, Cycle Cost)
+  const [editPoolModal, setEditPoolModal] = useState<{
     pool: SharedPool;
+    name: string;
+    category: string;
+    billingDay: string;
     newCost: string;
     adjustExpectations: boolean;
   } | null>(null);
 
-  const handleConfirmEditCost = async () => {
-    if (!editCostModal || busyKey) return;
-    setBusyKey(`edit-cost-${editCostModal.pool.id}`);
+  const handleConfirmEditPool = async () => {
+    if (!editPoolModal || busyKey) return;
+    setBusyKey(`edit-pool-${editPoolModal.pool.id}`);
     try {
-      const res = await updateSharedPoolCost({
-        poolId: editCostModal.pool.id,
-        newCycleCost: Number(editCostModal.newCost),
-        adjustMemberExpectations: editCostModal.adjustExpectations,
+      const res = await updateSharedPoolSettings({
+        poolId: editPoolModal.pool.id,
+        name: editPoolModal.name,
+        category: editPoolModal.category,
+        billingDay: Number(editPoolModal.billingDay),
+        newCycleCost: Number(editPoolModal.newCost),
+        adjustMemberExpectations: editPoolModal.adjustExpectations,
       });
       if (res.success) {
         NativeHaptics.successMedium();
-        triggerToast("Updated pool cycle cost!");
-        setEditCostModal(null);
+        triggerToast("Updated pool settings!");
+        setEditPoolModal(null);
       } else {
         NativeHaptics.errorShake();
-        triggerToast(`❌ ${res.error || "Failed to update cost"}`);
+        triggerToast(`❌ ${res.error || "Failed to update pool"}`);
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  // 5. Two-Mode Delete Modal (for pools with recorded deposits/cycles)
+  const [deletePoolModal, setDeletePoolModal] = useState<{
+    pool: SharedPool;
+    mode: "reverse_all" | "keep_history";
+    paidMembersCount: number;
+  } | null>(null);
+
+  const handleConfirmDeleteWithActivity = async () => {
+    if (!deletePoolModal || busyKey) return;
+    setBusyKey(`delete-${deletePoolModal.pool.id}`);
+    try {
+      const res = await deleteSharedPool(deletePoolModal.pool.id, deletePoolModal.mode);
+      if (res.success) {
+        NativeHaptics.successMedium();
+        triggerToast(
+          deletePoolModal.mode === "reverse_all"
+            ? `Deleted "${deletePoolModal.pool.name}" and reversed all entries.`
+            : `Deleted "${deletePoolModal.pool.name}" (past transactions kept).`
+        );
+        setDeletePoolModal(null);
+      } else {
+        NativeHaptics.errorShake();
+        triggerToast(`❌ ${res.error || "Cannot delete pool"}`);
       }
     } finally {
       setBusyKey(null);
@@ -529,26 +564,43 @@ export default function SharedPoolsPage() {
     );
   };
 
-  const handleDeletePool = (pool: SharedPool) => {
-    confirmAction(
-      "Delete Shared Pool",
-      `Delete "${pool.name}"? Only pools with zero deposits and zero logged cycles can be deleted.`,
-      async () => {
-        setBusyKey(`delete-${pool.id}`);
-        try {
-          const res = await deleteSharedPool(pool.id);
-          if (res.success) {
-            NativeHaptics.successMedium();
-            triggerToast(`Deleted "${pool.name}".`);
-          } else {
-            NativeHaptics.errorShake();
-            triggerToast(`❌ ${res.error || "Cannot delete pool"}`);
+  const handleDeletePool = (
+    pool: SharedPool,
+    hasAnyActivity: boolean,
+    paidMembersCount: number
+  ) => {
+    if (!hasAnyActivity) {
+      confirmAction(
+        "Delete Shared Pool",
+        `Delete empty pool "${pool.name}"?`,
+        async () => {
+          setBusyKey(`delete-${pool.id}`);
+          try {
+            const res = await deleteSharedPool(pool.id, "empty_only");
+            if (res.success) {
+              NativeHaptics.successMedium();
+              triggerToast(`Deleted "${pool.name}".`);
+            } else {
+              NativeHaptics.errorShake();
+              triggerToast(`❌ ${res.error || "Cannot delete pool"}`);
+            }
+          } finally {
+            setBusyKey(null);
           }
-        } finally {
-          setBusyKey(null);
         }
-      }
-    );
+      );
+      return;
+    }
+
+    NativeHaptics.lightTick();
+    setDeletePoolModal({
+      pool,
+      mode:
+        pool.cyclesCompleted > 0 || pool.status === "completed"
+          ? "keep_history"
+          : "reverse_all",
+      paidMembersCount,
+    });
   };
 
   if (!isSharedPoolsEnabled) {
@@ -752,8 +804,9 @@ export default function SharedPoolsPage() {
                 ? null
                 : computeNextBillingDate(pool.billingDay, pool.lastBilledAt);
 
+            const paidMembersCount = members.filter((m) => m.paidAmount > 0).length;
             const hasAnyActivity =
-              pool.cyclesCompleted > 0 || members.some((m) => m.paidAmount > 0);
+              pool.cyclesCompleted > 0 || paidMembersCount > 0;
             const isHistoryExpanded = Boolean(expandedHistoryPoolIds[pool.id]);
             const nextSplit =
               pool.cyclesCompleted < pool.cyclesTotal
@@ -808,31 +861,32 @@ export default function SharedPoolsPage() {
                       <button
                         type="button"
                         onClick={() =>
-                          setEditCostModal({
+                          setEditPoolModal({
                             pool,
+                            name: pool.name,
+                            category: pool.category,
+                            billingDay: String(pool.billingDay),
                             newCost: pool.totalCycleCost.toFixed(2),
                             adjustExpectations: true,
                           })
                         }
-                        title="Edit cycle cost (Price Hike)"
-                        aria-label={`Edit cost for ${pool.name}`}
+                        title="Edit pool settings (billing day & cost)"
+                        aria-label={`Edit settings for ${pool.name}`}
                         className="p-2 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
                     )}
-                    {!hasAnyActivity && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePool(pool)}
-                        disabled={busyKey === `delete-${pool.id}`}
-                        title="Delete empty pool"
-                        aria-label={`Delete ${pool.name}`}
-                        className="p-2 rounded-xl bg-muted/60 hover:bg-rose-500/15 text-muted-foreground hover:text-rose-500 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePool(pool, hasAnyActivity, paidMembersCount)}
+                      disabled={busyKey === `delete-${pool.id}`}
+                      title="Delete pool"
+                      aria-label={`Delete ${pool.name}`}
+                      className="p-2 rounded-xl bg-muted/60 hover:bg-rose-500/15 text-muted-foreground hover:text-rose-500 transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
 
@@ -1754,9 +1808,9 @@ export default function SharedPoolsPage() {
         })()}
       </AnimatePresence>
 
-      {/* ─── EDIT COST (PRICE HIKE) MODAL ───────────────────────────────────── */}
+      {/* ─── EDIT POOL SETTINGS MODAL ───────────────────────────────────────── */}
       <AnimatePresence>
-        {editCostModal && (
+        {editPoolModal && (
           <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
             <motion.div
               initial={{ y: 30, opacity: 0 }}
@@ -1768,14 +1822,15 @@ export default function SharedPoolsPage() {
             >
               <div className="shrink-0 px-5 pt-5 pb-3 flex items-center justify-between border-b border-border/30">
                 <div>
-                  <h3 className="font-black text-base">Update Cycle Cost</h3>
+                  <h3 className="font-black text-base">Edit Pool Settings</h3>
                   <p className="text-xs text-muted-foreground">
-                    Applies only to remaining {editCostModal.pool.cyclesTotal - editCostModal.pool.cyclesCompleted} cycle(s)
+                    Update billing day or cost for remaining{" "}
+                    {editPoolModal.pool.cyclesTotal - editPoolModal.pool.cyclesCompleted} cycle(s)
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setEditCostModal(null)}
+                  onClick={() => setEditPoolModal(null)}
                   className="p-1.5 rounded-full hover:bg-muted text-muted-foreground"
                 >
                   <X className="w-5 h-5" />
@@ -1783,47 +1838,228 @@ export default function SharedPoolsPage() {
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 space-y-4">
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
-                    New Monthly / Cycle Cost
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editCostModal.newCost}
-                    onChange={(e) =>
-                      setEditCostModal((prev) =>
-                        prev ? { ...prev, newCost: e.target.value } : null
-                      )
-                    }
-                    className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      Pool Name
+                    </label>
+                    <input
+                      type="text"
+                      value={editPoolModal.name}
+                      onChange={(e) =>
+                        setEditPoolModal((prev) =>
+                          prev ? { ...prev, name: e.target.value } : null
+                        )
+                      }
+                      className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-sm font-bold outline-none border border-border/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      Expense Category
+                    </label>
+                    <CustomSelect
+                      value={editPoolModal.category}
+                      onChange={(val) =>
+                        setEditPoolModal((prev) =>
+                          prev ? { ...prev, category: val } : null
+                        )
+                      }
+                      options={categories}
+                      size="md"
+                    />
+                  </div>
                 </div>
 
-                <label className="flex items-center gap-2.5 text-xs font-semibold text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editCostModal.adjustExpectations}
-                    onChange={(e) =>
-                      setEditCostModal((prev) =>
-                        prev ? { ...prev, adjustExpectations: e.target.checked } : null
-                      )
-                    }
-                    className="w-4 h-4 rounded border-border"
-                  />
-                  <span>Recalculate member expected totals so friends see top-up due</span>
-                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      Billing Day (1–31)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="31"
+                      value={editPoolModal.billingDay}
+                      onChange={(e) =>
+                        setEditPoolModal((prev) =>
+                          prev ? { ...prev, billingDay: e.target.value } : null
+                        )
+                      }
+                      className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      Cycle Cost
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={editPoolModal.newCost}
+                      onChange={(e) =>
+                        setEditPoolModal((prev) =>
+                          prev ? { ...prev, newCost: e.target.value } : null
+                        )
+                      }
+                      className="w-full bg-muted px-3.5 py-2.5 rounded-xl text-base font-black outline-none border border-border/50"
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-muted-foreground bg-muted/40 px-3 py-2 rounded-xl flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Next scheduled bill:{" "}
+                    <strong className="text-foreground">
+                      {computeNextBillingDate(
+                        Math.min(31, Math.max(1, Math.floor(Number(editPoolModal.billingDay) || 1))),
+                        editPoolModal.pool.lastBilledAt
+                      )}
+                    </strong>
+                  </span>
+                </p>
+
+                {Math.abs((Number(editPoolModal.newCost) || 0) - editPoolModal.pool.totalCycleCost) > 0.001 && (
+                  <label className="flex items-center gap-2.5 text-xs font-semibold text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editPoolModal.adjustExpectations}
+                      onChange={(e) =>
+                        setEditPoolModal((prev) =>
+                          prev ? { ...prev, adjustExpectations: e.target.checked } : null
+                        )
+                      }
+                      className="w-4 h-4 rounded border-border"
+                    />
+                    <span>Recalculate member expected totals so friends see top-up due</span>
+                  </label>
+                )}
               </div>
 
               <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 border-t border-border/30 bg-card/95 backdrop-blur-md">
                 <button
                   type="button"
-                  disabled={busyKey === `edit-cost-${editCostModal.pool.id}`}
-                  onClick={handleConfirmEditCost}
+                  disabled={busyKey === `edit-pool-${editPoolModal.pool.id}`}
+                  onClick={handleConfirmEditPool}
                   className="w-full py-3 rounded-2xl text-sm font-bold text-white shadow-soft disabled:opacity-50"
                   style={{ backgroundColor: accentColor || "#0d9488" }}
                 >
-                  {busyKey === `edit-cost-${editCostModal.pool.id}` ? "Saving..." : "Update Pricing"}
+                  {busyKey === `edit-pool-${editPoolModal.pool.id}` ? "Saving..." : "Save Pool Settings"}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ─── TWO-MODE DELETE POOL MODAL ─────────────────────────────────────── */}
+      <AnimatePresence>
+        {deletePoolModal && (
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ y: 30, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 30, opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              className="bg-card w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] border border-border/50 shadow-heavy max-h-[90dvh] flex flex-col overflow-hidden"
+            >
+              <div className="shrink-0 px-5 pt-5 pb-3 flex items-center justify-between border-b border-border/30">
+                <div>
+                  <h3 className="font-black text-base text-rose-500">Delete &quot;{deletePoolModal.pool.name}&quot;</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {deletePoolModal.pool.cyclesCompleted}/{deletePoolModal.pool.cyclesTotal} cycles ·{" "}
+                    {deletePoolModal.paidMembersCount} paid member(s)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeletePoolModal(null)}
+                  className="p-1.5 rounded-full hover:bg-muted text-muted-foreground"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-5 space-y-3">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  This pool already has recorded deposits or billing cycles. Choose how to handle its ledger transactions:
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeletePoolModal((prev) =>
+                      prev ? { ...prev, mode: "reverse_all" } : null
+                    )
+                  }
+                  className={`w-full text-left p-3.5 rounded-2xl border transition-all space-y-1 cursor-pointer ${
+                    deletePoolModal.mode === "reverse_all"
+                      ? "border-rose-500 bg-rose-500/10"
+                      : "border-border/50 bg-muted/30 hover:bg-muted/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-foreground">
+                      Delete &amp; Reverse All Entries
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500">
+                      Best for mistakes
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    Soft-deletes all pool deposits, prefunds, and cycle charges, restoring account balances as if the pool never existed.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeletePoolModal((prev) =>
+                      prev ? { ...prev, mode: "keep_history" } : null
+                    )
+                  }
+                  className={`w-full text-left p-3.5 rounded-2xl border transition-all space-y-1 cursor-pointer ${
+                    deletePoolModal.mode === "keep_history"
+                      ? "border-primary bg-primary/10"
+                      : "border-border/50 bg-muted/30 hover:bg-muted/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-foreground">
+                      Delete Pool &amp; Keep Transactions
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                      Best for completed
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    Removes the pool and frees reserved cash while keeping all past bank and card transactions intact in History.
+                  </p>
+                </button>
+              </div>
+
+              <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:pb-4 border-t border-border/30 bg-card/95 backdrop-blur-md flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeletePoolModal(null)}
+                  className="flex-1 py-3 rounded-2xl text-sm font-bold bg-muted hover:bg-border text-foreground transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey === `delete-${deletePoolModal.pool.id}`}
+                  onClick={handleConfirmDeleteWithActivity}
+                  className="flex-1 py-3 rounded-2xl text-sm font-bold bg-rose-500 hover:bg-rose-600 text-white shadow-soft disabled:opacity-50"
+                >
+                  {busyKey === `delete-${deletePoolModal.pool.id}`
+                    ? "Deleting..."
+                    : deletePoolModal.mode === "reverse_all"
+                      ? "Reverse & Delete"
+                      : "Delete Pool"}
                 </button>
               </div>
             </motion.div>

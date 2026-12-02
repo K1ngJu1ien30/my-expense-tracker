@@ -112,6 +112,8 @@ const isMissingTableOrColumnError = (code?: string) =>
 const isMissingRpcError = (code?: string) =>
   code === "42883" || code === "PGRST202";
 
+export type DeleteSharedPoolMode = "empty_only" | "keep_history" | "reverse_all";
+
 export function useSharedPools(deps: SharedPoolsDeps) {
   const {
     session,
@@ -827,32 +829,154 @@ export function useSharedPools(deps: SharedPoolsDeps) {
     [isOfflineRef, userId, commitPoolUpdate, commitMembersForPool]
   );
 
-  // ─── 8. Delete Empty Pool ─────────────────────────────────────────────────
+  // ─── 7b. Update Pool Settings (Name, Category, Billing Day, Cycle Cost) ──
+  const updateSharedPoolSettings = useCallback(
+    async (params: {
+      poolId: string;
+      name?: string;
+      category?: string;
+      billingDay?: number;
+      newCycleCost?: number;
+      adjustMemberExpectations?: boolean;
+    }): Promise<{ success: boolean; error?: string }> => {
+      if (isOfflineRef.current) {
+        return { success: false, error: "Updating pool settings requires an active internet connection." };
+      }
+      if (!userId) return { success: false, error: "Authentication required." };
+
+      const trimmedName = params.name !== undefined ? params.name.trim() : undefined;
+      if (trimmedName !== undefined && !trimmedName) {
+        return { success: false, error: "Pool name cannot be empty." };
+      }
+
+      const trimmedCategory = params.category !== undefined ? params.category.trim() : undefined;
+
+      let billingDay: number | undefined;
+      if (params.billingDay !== undefined) {
+        billingDay = Math.floor(Number(params.billingDay));
+        if (!Number.isFinite(billingDay) || billingDay < 1 || billingDay > 31) {
+          return { success: false, error: "Billing day must be between 1 and 31." };
+        }
+      }
+
+      let newCost: number | undefined;
+      if (params.newCycleCost !== undefined) {
+        newCost = roundCurrency(Number(params.newCycleCost));
+        if (!Number.isFinite(newCost) || newCost <= 0) {
+          return { success: false, error: "New cycle cost must be positive." };
+        }
+      }
+
+      try {
+        const { data, error } = await supabase.rpc("update_shared_pool_settings", {
+          p_pool_id: params.poolId,
+          p_name: trimmedName ?? null,
+          p_category: trimmedCategory ?? null,
+          p_billing_day: billingDay ?? null,
+          p_new_cycle_cost: newCost ?? null,
+          p_adjust_member_expectations: params.adjustMemberExpectations ?? true,
+        });
+
+        if (error) {
+          // Graceful fallback if Migration 019 hasn't been applied yet
+          if (isMissingRpcError(error.code)) {
+            const existingPool = poolsRef.current.find((p) => p.id === params.poolId);
+            const patch: Record<string, unknown> = {
+              updated_at: new Date().toISOString(),
+            };
+            if (trimmedName !== undefined) patch.name = trimmedName;
+            if (trimmedCategory !== undefined && trimmedCategory) patch.category = trimmedCategory;
+            if (billingDay !== undefined) patch.billing_day = billingDay;
+
+            if (Object.keys(patch).length > 1) {
+              const { data: updatedRow, error: updErr } = await supabase
+                .from("shared_pools")
+                .update(patch)
+                .eq("id", params.poolId)
+                .eq("user_id", userId)
+                .select()
+                .single();
+              if (updErr) return { success: false, error: updErr.message };
+              if (updatedRow) commitPoolUpdate(mapPoolRow(updatedRow as RawSharedPoolRow));
+            }
+
+            if (
+              newCost !== undefined &&
+              existingPool &&
+              Math.abs(newCost - existingPool.totalCycleCost) > 0.001
+            ) {
+              return updateSharedPoolCost({
+                poolId: params.poolId,
+                newCycleCost: newCost,
+                adjustMemberExpectations: params.adjustMemberExpectations,
+              });
+            }
+
+            return { success: true };
+          }
+          return { success: false, error: error.message };
+        }
+
+        const res = data as {
+          success?: boolean;
+          pool?: RawSharedPoolRow;
+          members?: RawSharedPoolMemberRow[];
+        };
+        if (!res?.success) return { success: false, error: "Failed to update pool settings." };
+
+        if (res.pool) commitPoolUpdate(mapPoolRow(res.pool));
+        if (Array.isArray(res.members)) {
+          commitMembersForPool(params.poolId, res.members.map(mapMemberRow));
+        }
+
+        return { success: true };
+      } catch (err) {
+        return { success: false, error: err instanceof Error ? err.message : "Failed to update pool settings." };
+      }
+    },
+    [isOfflineRef, userId, commitPoolUpdate, commitMembersForPool, updateSharedPoolCost]
+  );
+
+  // ─── 8. Delete Pool (Empty or Two-Mode Deletion) ──────────────────────────
   const deleteSharedPool = useCallback(
-    async (poolId: string): Promise<{ success: boolean; error?: string }> => {
+    async (
+      poolId: string,
+      mode: DeleteSharedPoolMode = "empty_only"
+    ): Promise<{ success: boolean; error?: string }> => {
       if (isOfflineRef.current) {
         return { success: false, error: "Deleting a pool requires an active internet connection." };
       }
       if (!userId) return { success: false, error: "Authentication required." };
 
-      const target = poolsRef.current.find((p) => p.id === poolId);
-      const hasMembersPaid = membersRef.current.some(
-        (m) => m.poolId === poolId && Number(m.paidAmount || 0) > 0
-      );
-      if (target && (target.cyclesCompleted > 0 || hasMembersPaid)) {
-        return {
-          success: false,
-          error: "Cannot delete a pool with recorded deposits or billing cycles.",
-        };
+      if (mode === "empty_only") {
+        const target = poolsRef.current.find((p) => p.id === poolId);
+        const hasMembersPaid = membersRef.current.some(
+          (m) => m.poolId === poolId && Number(m.paidAmount || 0) > 0
+        );
+        if (target && (target.cyclesCompleted > 0 || hasMembersPaid)) {
+          return {
+            success: false,
+            error: "Cannot delete a pool with recorded deposits or billing cycles in empty-only mode.",
+          };
+        }
       }
 
       try {
-        const { error: rpcErr } = await supabase.rpc("delete_shared_pool", {
-          p_pool_id: poolId,
-        });
+        const rpcArgs =
+          mode === "empty_only"
+            ? { p_pool_id: poolId }
+            : { p_pool_id: poolId, p_mode: mode };
+        const { data: rpcData, error: rpcErr } = await supabase.rpc("delete_shared_pool", rpcArgs);
 
         if (rpcErr) {
           if (isMissingRpcError(rpcErr.code)) {
+            if (mode !== "empty_only") {
+              return {
+                success: false,
+                error:
+                  "Database migration required: please apply Migration 019 (019_shared_pool_edit_and_delete.sql) in Supabase SQL Editor to delete pools with recorded deposits or cycles.",
+              };
+            }
             const { error: fallbackErr } = await supabase
               .from("shared_pools")
               .delete()
@@ -861,6 +985,47 @@ export function useSharedPools(deps: SharedPoolsDeps) {
             if (fallbackErr) return { success: false, error: fallbackErr.message };
           } else {
             return { success: false, error: rpcErr.message };
+          }
+        }
+
+        const res = rpcData as {
+          success?: boolean;
+          deleted_tx_ids?: string[];
+          detached_tx_ids?: string[];
+        } | null;
+
+        if (Array.isArray(res?.deleted_tx_ids) && res.deleted_tx_ids.length > 0) {
+          const delSet = new Set(res.deleted_tx_ids);
+          const nowIso = new Date().toISOString();
+          for (const txId of delSet) {
+            if (localTxTracker) {
+              localTxTracker.recordStart(txId, { deletedAt: nowIso, inFlight: false });
+            }
+            void removeCachedTransactionById(userId, txId);
+          }
+          if (setTransactions) {
+            setTransactions((prev) =>
+              prev.map((t) => (delSet.has(t.id) ? { ...t, deleted_at: nowIso, pool_id: null } : t))
+            );
+          }
+        } else if (Array.isArray(res?.detached_tx_ids) && res.detached_tx_ids.length > 0) {
+          const detachedSet = new Set(res.detached_tx_ids);
+          const detachedRows: Transaction[] = [];
+          if (setTransactions) {
+            setTransactions((prev) =>
+              prev.map((t) => {
+                if (!detachedSet.has(t.id)) return t;
+                const updated = { ...t, pool_id: null };
+                detachedRows.push(updated);
+                if (localTxTracker) {
+                  localTxTracker.recordStart(updated.id, { tx: updated, inFlight: false });
+                }
+                return updated;
+              })
+            );
+          }
+          if (detachedRows.length > 0) {
+            void upsertCachedTransactions(userId, detachedRows);
           }
         }
 
@@ -886,7 +1051,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
         return { success: false, error: err instanceof Error ? err.message : "Delete failed." };
       }
     },
-    [isOfflineRef, userId, poolsKey, membersKey, cyclesKey]
+    [isOfflineRef, userId, poolsKey, membersKey, cyclesKey, localTxTracker, setTransactions]
   );
 
   return {
@@ -900,6 +1065,7 @@ export function useSharedPools(deps: SharedPoolsDeps) {
     logSharedPoolCycle,
     undoLastSharedPoolCycle,
     updateSharedPoolCost,
+    updateSharedPoolSettings,
     deleteSharedPool,
     refreshSharedPoolsData: loadData,
   };

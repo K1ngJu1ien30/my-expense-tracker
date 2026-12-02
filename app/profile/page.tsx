@@ -866,7 +866,7 @@ export default function ProfilePage() {
 
       {/* App Version Info */}
       <div className="text-center py-2 text-xs font-medium text-muted-foreground/60 select-none">
-        Expense Tracker Pro v4.1.0
+        Expense Tracker Pro v4.1.1
       </div>
 
       {/* Clear Data Confirm Modal */}

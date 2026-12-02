@@ -1,4 +1,4 @@
-# Expense Tracker Pro — User Manual (v4.1.0)
+# Expense Tracker Pro — User Manual (v4.1.1)
 
 Welcome to **Expense Tracker Pro**. This user manual provides complete documentation of the application's interface, accounting principles, navigation workflows, and financial features.
 
@@ -304,12 +304,11 @@ Each month when the subscription renews:
    - If the billing account is a **bank/e-wallet**, this prompts a 1-tap internal transfer from Holding Account → Billing Account.
 4. **Statement Import Deduplication**: If you later import your bank/card statement in **Hub → Statement Import**, the importer automatically detects charges already logged by a Shared Pool cycle and flags them as duplicates.
 
-### F. Mid-Year Price Hikes (`Edit Cycle Cost`)
+### F. Editing Pool Settings & Recurring Billing Day (`Edit Pool Settings`)
 
-If Spotify raises the monthly price mid-year (e.g. from `RM 27.90` to `RM 31.90` at cycle 7):
-1. Tap the pencil icon (**Edit cycle cost**) next to the pool's cycle cost.
-2. Enter the new cycle cost and confirm.
-3. **Result**: All already-completed cycles remain untouched; remaining cycles immediately recalculate their expected per-member shares, and each friend's slot displays any remaining top-up needed (which you can collect via **Record Top-Up**).
+Tap the pencil icon on any non-completed pool card to update its settings anytime:
+1. Edit **Pool Name**, **Expense Category**, **Billing Day (1–31)** (with a live **Next scheduled bill** date preview), or **Cycle Cost** (for mid-year price hikes, e.g., Spotify raising from `RM 27.90` to `RM 31.90`).
+2. If you change the **Cycle Cost**, keep **Recalculate member expected totals** checked so remaining cycles automatically update each friend's expected total and highlight any top-up due via **Record Top-Up**, while leaving already-completed cycles untouched.
 
 ### G. Undoing a Cycle (`Undo Last Cycle`)
 
@@ -326,7 +325,15 @@ If you logged a cycle by mistake or on the wrong date:
 - **Ledger Lock Protection**: Transactions linked to a Shared Pool (`pool_id`) are locked against out-of-band amount, account, type, or delete modifications in **History** and **TransactionModal** — you can still edit notes or categories, while financial reversals must go through **Hub → Shared Pools**.
 - **Safe Account Deletion**: Accounts linked to active pools or holding residual pool reserves cannot be deleted until the pool is completed/cleared.
 
-### I. Enabling or Disabling Shared Pools (`Profile → Modules`)
+### I. Deleting a Shared Pool
+
+Tap the trash icon on any Shared Pool card (`collecting`, `active`, or `completed`) to remove it:
+- **Empty Pools** (zero deposits and zero logged cycles): Confirms and deletes the pool immediately.
+- **Pools with Recorded Deposits or Cycles**: Choose between two safe modes:
+  - **Delete & Reverse All Entries** *(Best for mistakes or cancelled pools)*: Soft-deletes all pool deposits, prefunds, and cycle charges and restores your account balances (automatically guarded if a credit card statement or repayment already depends on those charges).
+  - **Delete Pool & Keep Transactions** *(Best for completed or past pools)*: Deletes the pool and frees any reserved cash while keeping all historical bank/card transactions intact and unlocked in **History**.
+
+### J. Enabling or Disabling Shared Pools (`Profile → Modules`)
 
 Shared Pools is enabled by default so all pools and reserves remain immediately accessible:
 - To hide the module, go to **Profile → Modules** and toggle **Shared Pools** off.

@@ -1,14 +1,14 @@
 # Expense Tracker Pro
 
-### Native Multi-Currency Financial Engine, Credit Card Hub & Shared Pools — v4.1.0
+### Native Multi-Currency Financial Engine, Credit Card Hub & Shared Pools — v4.1.1
 
 A production-grade, offline-first personal finance application built with Next.js and compiled to a native Android binary via Capacitor. Engineered with strict integer-cents precision, instant local-first startup, draft-protected transaction entry, double-entry accounting integrity separating cash assets from credit liabilities, prepaid shared subscription pools with reserve isolation, a streamlined credit-card lifecycle engine, resilient batched offline synchronization, keyset PostgreSQL pagination, and bank-grade Row Level Security.
 
-> **Quality Baseline (v4.1.0):**
+> **Quality Baseline (v4.1.1):**
 > - TypeScript Strict: `npx tsc --noEmit` → 0 errors
 > - ESLint 9 Flat Config: `npm run lint` → 0 errors / 0 warnings
 > - Next.js Static Export: 17/17 pages statically prerendered to `out/`
-> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "4.1.0"`, `versionCode = 40001`, debug artifact `Tracker-v4.1.0-debug.apk`)
+> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "4.1.1"`, `versionCode = 40002`, debug artifact `Tracker-v4.1.1-debug.apk`)
 
 ---
 
@@ -109,7 +109,7 @@ Central workspace hosting specialized financial modules:
 - **Heatmap Calendar (`/calendar`)**: GitHub-style daily spending intensity grid.
 - **Financial Planning (`/goals`)**: Pinned savings goals (with celebratory animations), recurring subscriptions, utility bills, food budget, and salary planner.
 - **Credit Cards (`/hub/credit-cards`)**: Redesigned card hero with single-line metric tiles and inline utilization bar, `⚙️` Card Settings bottom sheet (Reminder Window, APR Tier, Cashback Rules, Reconcile Bank Charge), compact Statement Cycle & Cashback strips, conditional overdue-only interest alerts, unified `Charges | Repayments` activity card, and smart `Pay Credit Card` presets.
-- **Shared Pools (`/hub/shared-pools`)**: Toggleable via **Profile → Modules** (enabled by default); prepaid shared subscription pool manager supporting **Full Pre-Fund (Friends + Me)** and **Friends Reserve Only** modes, exact integer-cent split reconciliation, `Reserved` vs. `Free` cash isolation, 1-click monthly billing & card settlement, mid-year price hikes, and atomic cycle undo.
+- **Shared Pools (`/hub/shared-pools`)**: Toggleable via **Profile → Modules** (enabled by default); prepaid shared subscription pool manager supporting **Full Pre-Fund (Friends + Me)** and **Friends Reserve Only** modes, exact integer-cent split reconciliation, `Reserved` vs. `Free` cash isolation, 1-click monthly billing & card settlement, editable pool settings & recurring billing day, atomic cycle undo, and two-mode pool deletion (`Reverse All` vs. `Keep History`).
 - **Asset Vault (`/vault`)**: Physical equipment registry, serial numbers, warranty expirations, and maintenance logs.
 - **Claims & Splits (`/hub/claims`)**: Reimbursable company expenses and shared split-bills.
 - **Statement Import (`/hub/statement-import`)**: AI-assisted OCR parsing for bank statement PDFs and images, with automatic Shared Pool duplicate detection.
@@ -174,9 +174,9 @@ Credit card repayments are executed through the PostgreSQL RPC `record_credit_ca
 - **Conditional Overdue Interest Alerts**: Revolving-debt interest and late-fee warnings surface **only** when an issued statement has `due_date < today` and unpaid `statementRemaining > 0`, eliminating false alerts on normal unbilled spend.
 - **Offline Statement Queue**: Failed statement creations during network dropouts are enqueued in `offlineStatementQueue` in `lib/offlineQueue.ts` and auto-flushed upon reconnection.
 
-### C. Shared Pools Reserve Isolation (Migration 017)
+### C. Shared Pools Reserve Isolation (Migrations 017 & 019)
 
-- **Atomic Reserve Accounting**: `record_pool_member_payment`, `record_pool_self_prefund`, `log_shared_pool_cycle`, `undo_last_shared_pool_cycle`, `update_shared_pool_cost`, `delete_shared_pool`, and `clear_all_user_ledger_data` execute inside row-locked `SECURITY DEFINER` RPCs with `p_operation_id` idempotency.
+- **Atomic Reserve Accounting**: `record_pool_member_payment`, `record_pool_self_prefund`, `log_shared_pool_cycle`, `undo_last_shared_pool_cycle`, `update_shared_pool_cost`, `update_shared_pool_settings`, `delete_shared_pool` (`empty_only` / `keep_history` / `reverse_all`), and `clear_all_user_ledger_data` execute inside row-locked `SECURITY DEFINER` RPCs with `p_operation_id` idempotency.
 - **Zero Double-Counting**: `isPersonalExpense()` and `isPersonalIncome()` exclude `pool_drawdown` and `pool_deposit` from personal Analytics, Velocity, Heatmaps, Food Budget, and Monthly Receipts while keeping card balances and statement reconciliation exact.
 - **Out-of-Band Ledger Lock**: Transactions carrying a `pool_id` cannot have their amount, accounts, type, status, or pool metadata mutated outside `Hub → Shared Pools`.
 
@@ -233,6 +233,7 @@ All functions specify `SET search_path = public, auth, extensions` (and use buil
   16. `016_indexes_and_rpc_alignment.sql` — Missing composite indexes across goals/subscriptions/credit-card tables plus aligned `record_credit_card_repayment` and `post_credit_card_cashback` RPCs
   17. `017_shared_pools.sql` — Prepaid Shared Subscription Pools (`shared_pools`, `shared_pool_members`, `shared_pool_cycles`, `shared_pool_operations`), additive `transactions.pool_id` / `pool_entry_type` columns, 7 hardened `SECURITY DEFINER` RPCs (including `clear_all_user_ledger_data`), and active pool reserve guards in `check_account_dependencies`
   18. `018_fix_rpc_search_path_and_sync_triggers.sql` — Sets `SET search_path = public, auth, extensions` and `gen_random_uuid()` across `SECURITY DEFINER` RPCs (`record_credit_card_repayment`, `post_credit_card_cashback`, `log_shared_pool_cycle`, and peers), ensures `transactions.updated_at` `DEFAULT NOW()` / `NOT NULL` + `BEFORE INSERT OR UPDATE` trigger for cross-device delta sync, and runs `NOTIFY pgrst, 'reload schema'`
+  19. `019_shared_pool_edit_and_delete.sql` — Adds `update_shared_pool_settings` (editing name, category, billing day 1–31, and cycle cost) and upgrades `delete_shared_pool` to support `empty_only`, `keep_history`, and `reverse_all` deletion modes
 
 ---
 
@@ -311,8 +312,8 @@ cd android
 
 # Gradle output APK location:
 # android/app/build/outputs/apk/debug/app-debug.apk
-# Release-named debug artifact (v4.1.0):
-# Tracker-v4.1.0-debug.apk
+# Release-named debug artifact (v4.1.1):
+# Tracker-v4.1.1-debug.apk
 ```
 
 ### Generating a Signed Release APK

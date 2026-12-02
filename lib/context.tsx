@@ -40,7 +40,7 @@ import { usePlanningState } from "./hooks/usePlanningState";
 import { useModulesData } from "./hooks/useModulesData";
 import { useCreditCardPayments } from "./hooks/useCreditCardPayments";
 import { useCashbackRewards } from "./hooks/useCashbackRewards";
-import { useSharedPools } from "./hooks/useSharedPools";
+import { useSharedPools, type DeleteSharedPoolMode } from "./hooks/useSharedPools";
 import { createLocalTxTracker } from "./txCache";
 
 // Re-export for backward compatibility — existing pages import from "@/lib/context".
@@ -276,7 +276,15 @@ type AppContextType = {
     newCycleCost: number;
     adjustMemberExpectations?: boolean;
   }) => Promise<{ success: boolean; error?: string }>;
-  deleteSharedPool: (poolId: string) => Promise<{ success: boolean; error?: string }>;
+  updateSharedPoolSettings: (params: {
+    poolId: string;
+    name?: string;
+    category?: string;
+    billingDay?: number;
+    newCycleCost?: number;
+    adjustMemberExpectations?: boolean;
+  }) => Promise<{ success: boolean; error?: string }>;
+  deleteSharedPool: (poolId: string, mode?: DeleteSharedPoolMode) => Promise<{ success: boolean; error?: string }>;
   refreshSharedPoolsData: () => Promise<void>;
   refreshAllData: () => Promise<void>;
 };
@@ -701,6 +709,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     logSharedPoolCycle,
     undoLastSharedPoolCycle,
     updateSharedPoolCost,
+    updateSharedPoolSettings,
     deleteSharedPool,
     refreshSharedPoolsData,
   } = useSharedPools({
@@ -1052,7 +1061,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveRewardsConfig, recordConfirmedCashback,
       sharedPools, sharedPoolMembers, sharedPoolCycles,
       createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
-      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost,
+      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost, updateSharedPoolSettings,
       deleteSharedPool, refreshSharedPoolsData, refreshAllData,
       isGodMode, derryActive, triggerDerry,
     }),
@@ -1095,7 +1104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveRewardsConfig, recordConfirmedCashback,
       sharedPools, sharedPoolMembers, sharedPoolCycles,
       createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
-      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost,
+      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost, updateSharedPoolSettings,
       deleteSharedPool, refreshSharedPoolsData, refreshAllData,
       isGodMode, derryActive, triggerDerry,
     ]
