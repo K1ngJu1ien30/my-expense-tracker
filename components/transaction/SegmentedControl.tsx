@@ -33,7 +33,7 @@ export const SegmentedControl = memo(function SegmentedControl({
             <motion.div
               layoutId="segment-active"
               className="absolute inset-0 bg-primary rounded-xl -z-10 shadow-sm"
-              transition={{ type: "spring", stiffness: 300, damping: 25 }}
+              transition={{ type: "spring", stiffness: 380, damping: 30 }}
             />
           )}
           {opt}

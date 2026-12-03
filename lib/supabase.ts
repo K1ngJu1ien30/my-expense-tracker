@@ -14,4 +14,12 @@ if (!supabaseUrl.startsWith("https://")) {
   throw new Error("[Supabase] NEXT_PUBLIC_SUPABASE_URL must be a valid HTTPS URL.");
 }
 
+export const supabaseHost = (() => {
+  try {
+    return new URL(supabaseUrl).host;
+  } catch {
+    return supabaseUrl;
+  }
+})();
+
 export const supabase = createClient(supabaseUrl, supabaseKey);

@@ -6,6 +6,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [4.2.0] - 2026-12-03
+
+A major UI, performance, and mobile ergonomics overhaul introducing a toggleable **Apple Liquid Glass** theme, a floating frosted navigation dock, **Adaptive Fast-Select** for power users with many accounts and categories, split domain Context providers, lazy-loaded modals/charts, and Android WebView polish.
+
+### Added
+- **Toggleable Apple Liquid Glass Theme (`app/globals.css`, `app/layout.tsx`, `app/profile/page.tsx`, `lib/hooks/useUserPreferences.ts`)**:
+  - Added a **Liquid Glass** switch (default ON) in **Profile → Appearance**, persisted to `localStorage` (`liquid_glass_enabled`) and Supabase `user_metadata.liquid_glass_enabled`, hydrated pre-paint via `.theme-liquid-glass` on `<html>`.
+  - Built a token-driven glass architecture with a fixed radial ambient light canvas (`.liquid-glass-ambient-canvas`) and semantic classes (`.glass-chrome`, `.glass-surface`, `.glass-modal`, `.glass-pill`) supporting Light, Dark, and AMOLED modes while falling back cleanly to solid surfaces when toggled off.
+- **Floating Liquid-Glass `BottomNav` & Harmonized `DesktopSidebar` (`components/BottomNav.tsx`, `components/DesktopSidebar.tsx`)**:
+  - Redesigned mobile navigation into a floating frosted pill dock (`min-h-[68px]`, `z-30`, safe-area anchored, `backdrop-filter: blur(36px) saturate(210%)`) with an animated `.glass-pill` active indicator and integrated center `+` trigger.
+  - Harmonized `DesktopSidebar` with translucent glass chrome and the `N` keyboard shortcut hint for quick transaction capture.
+- **Adaptive Fast-Select & Power-User Transaction Capture (`lib/smartSelector.ts`, `components/transaction/AdaptiveFastSelect.tsx`, `components/transaction/TransferAccountPair.tsx`)**:
+  - Added recency- and frequency-weighted ranking (`0–14d` boost, `15–60d` decay) filtered with `isPersonalExpense` / `isPersonalIncome`, plus user **Pin** support (`pinnedAccounts` / `pinnedCategories` persisted to `localStorage` and `user_metadata`).
+  - Adaptive chip layouts: `1–5` items render a single wrap row; `6+` items render a sleek Top 5 horizontal quick row paired with a single `All (N)` trigger expanding a 3-column grid and inline search filter with keyboard navigation (`Arrow` keys, `Enter`, `Escape`).
+  - Added category color dots and account type icons (`Landmark`, `CreditCard`, `Smartphone`, `Wallet`, `PiggyBank`, `TrendingUp`) for instant visual scanability.
+  - Redesigned the **Transfer** tab with a compact `From ⇄ To` pair, 1-tap swap button, and inline smart-ranked account picker.
+- **Global Modal Back Stack & Shared GPU Motion Presets (`lib/modalBackStack.ts`, `lib/motion.ts`)**:
+  - Added an observable LIFO `modalBackStack` (`useBackButtonDismiss`, `useHasOpenModal`) wired into Capacitor's Android hardware Back button listener so open modals, pickers, and sheets close cleanly before navigating back.
+  - Standardized GPU-only `transform`/`opacity` transitions (`IOS_EASE`, `SHEET_VARIANTS`, `DIALOG_VARIANTS`, `BACKDROP_TRANSITION`) across modals and sheets.
+
+### Changed
+- **Context Provider Split & Bundle Modularization (`lib/context.tsx`, `components/*`)**:
+  - Split `AppProvider` into 9 domain-scoped contexts (`AuthPrefs`, `UIActions`, `UIStatus`, `SyncStatus`, `Accounts`, `Ledger`, `PlanningVault`, `CreditCards`, `SharedPools`) to eliminate cascade re-renders on background sync ticks and UI toast/modal state changes.
+  - Dynamically imported (`next/dynamic`, `ssr: false`) heavy modals and chart views (`TransactionModal`, `CreditCardPaymentModal`, `QuickTemplatesSheet`, analytics charts, credit-card sheets, and account/category modals) and modularized large route/modal files into dedicated feature folders (`components/analytics/`, `components/credit-cards/`, `components/dashboard/`, `components/profile/accounts/`, `components/shared-pools/`, `components/transaction/`).
+  - Applied `tabular-nums` consistently across monetary displays and pre-warmed credit-card modal chunks on `/hub/credit-cards` mount.
+- **Transaction Modal & Management Ergonomics (`components/TransactionModal.tsx`, `components/transaction/TransactionOptionsRow.tsx`, `components/profile/ManageAccountsModal.tsx`, `components/profile/CategoriesModal.tsx`)**:
+  - Kept `Sub-category / Note (Optional)` always visible across Expense, Income, and Transfer tabs (preserving live `categoryPredictor` suggestions), placed **Claimable** and **Skip Velocity** side-by-side in a compact 2-column grid inside `More`, and pinned the `Save` button to a safe-area sticky footer.
+  - Tightened spacing and credit-card metadata layout in `ManageAccountsModal` and `CategoriesModal` with bounded responsive sizing (`w-[calc(100%-24px)] max-w-md` mobile / `max-w-lg` desktop).
+- **Release & Android Packaging**:
+  - Bumped application version to `4.2.0` (`package.json`, `package-lock.json`, Profile footer) and Android `versionName = "4.2.0"` / `versionCode = 40200` in `android/app/build.gradle`.
+
+### Fixed
+- **Tailwind v4 Dark Mode Mismatch (`app/globals.css`)**: Added `@custom-variant dark (&:where(.dark, .dark *, .amoled, .amoled *));` and layered `*:focus-visible` inside `@layer base` so `dark:` styles strictly follow the app theme class rather than OS `prefers-color-scheme` and input focus rings style cleanly.
+- **BottomNav Modal Overlap & Soft Keyboard Ride-Up (`components/BottomNav.tsx`, `components/AppLayout.tsx`)**: Enforced strict z-index hierarchy (`BottomNav` at `z-30`, modals at `z-[60]`+) and auto-hid `BottomNav` whenever any modal is open (`useHasOpenModal`) or the soft keyboard opens (`visualViewport` + mobile editable focus detection).
+- **Accidental Drag-Reordering on Scroll (`components/profile/ManageAccountsModal.tsx`, `components/profile/CategoriesModal.tsx`)**: Restricted Framer Motion `Reorder` listeners strictly to the left `36×36px` 6-dot grip handle (`dragListener={false}`, `touch-action: none`) while enabling `touch-pan-y` on the list and row bodies.
+- **Clipped Date Picker & Salary Planner Billing Day Dropdown (`components/CustomDatePicker.tsx`, `components/CustomSelect.tsx`, `components/SalaryPlanner.tsx`)**: Portaled `CustomDatePicker` (`z-[80]`) and `CustomSelect` (`z-[90]`, auto-flipping upward with `max-h-[240px]`) to `document.body`, expanded Salary Planner Billing Day to Days 1–31, and removed programmatic search input auto-focus so the soft keyboard never opens unexpectedly.
+- **Credit Card Record Statement Mid-Transition Overlap (`components/CreditCardPaymentModal.tsx`)**: Initialized `showAddStatement` from `initialPrefill?.openStatementForm` on frame 0 and replaced the unclipped `height` animation with a GPU-only fade/slide.
+- **Android Debug APK Sign-In `Failed to fetch` (`lib/supabase.ts`, `components/AuthScreen.tsx`)**: Rebuilt `out/` and synced Android assets cleanly against `.env.local` (eliminating stale placeholder Supabase URLs) and added safe target-host network error diagnostics in `AuthScreen` (never exposing API keys).
+
+### Removed
+- **Statement Import Module**: Removed `app/hub/statement-import/page.tsx`, its Hub entry, and unused statement-import helpers from `lib/sharedPools.ts`, `lib/hooks/useMoneyState.ts`, `lib/offlineQueue.ts`, and `lib/context.tsx`.
+- **Tracked Debug APK & Dead Code**: Removed tracked `release-artifacts/Tracker-v3.5.0-debug.apk`, added `*.apk` and `release-artifacts/` to `.gitignore`, and removed obsolete `ScrollPillSelector.tsx`.
+
+---
+
 ## [4.1.1] - 2026-12-02
 
 A targeted usability and lifecycle release for **Shared Pools**, adding recurring billing-day editing and safe two-mode deletion for active or completed pools.

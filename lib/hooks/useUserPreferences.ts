@@ -82,6 +82,16 @@ export function useUserPreferences(session: Session | null) {
   const [pinnedAccounts, setPinnedAccountsRaw] = useState<string[]>([]);
   const [pinnedCategories, setPinnedCategoriesRaw] = useState<string[]>([]);
 
+  // ─── Apple Liquid Glass theme toggle (default ON) ───────────────────────
+  const [isLiquidGlassEnabled, setIsLiquidGlassEnabledRaw] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return localStorage.getItem("liquid_glass_enabled") !== "false";
+    } catch {
+      return true;
+    }
+  });
+
   // ─── Setters that dual-write local state + Supabase user_metadata ───────
 
   type Metadata = Record<string, string | number | boolean | string[]>;
@@ -274,6 +284,18 @@ export function useUserPreferences(session: Session | null) {
     [pinnedCategories, getScopedKey, persist]
   );
 
+  const toggleLiquidGlass = useCallback(
+    async (val: boolean) => {
+      setIsLiquidGlassEnabledRaw(val);
+      try {
+        localStorage.setItem("liquid_glass_enabled", val ? "true" : "false");
+        document.documentElement.classList.toggle("theme-liquid-glass", val);
+      } catch {}
+      await persist({ liquid_glass_enabled: val });
+    },
+    [persist]
+  );
+
   /**
    * Hydrate all preferences from a logged-in user's user_metadata blob.
    * Call this once after sign-in / session restore.
@@ -372,6 +394,21 @@ export function useUserPreferences(session: Session | null) {
 
       setPinnedAccountsRaw(parsePinList(meta.pinned_accounts, "pinned_accounts"));
       setPinnedCategoriesRaw(parsePinList(meta.pinned_categories, "pinned_categories"));
+
+      let nextLiquidGlass = true;
+      if (typeof meta.liquid_glass_enabled === "boolean") {
+        nextLiquidGlass = meta.liquid_glass_enabled;
+      } else {
+        try {
+          const saved = localStorage.getItem("liquid_glass_enabled");
+          if (saved === "false") nextLiquidGlass = false;
+        } catch {}
+      }
+      setIsLiquidGlassEnabledRaw(nextLiquidGlass);
+      try {
+        localStorage.setItem("liquid_glass_enabled", nextLiquidGlass ? "true" : "false");
+        document.documentElement.classList.toggle("theme-liquid-glass", nextLiquidGlass);
+      } catch {}
     },
     [getScopedKey]
   );
@@ -403,6 +440,11 @@ export function useUserPreferences(session: Session | null) {
     setEnableFridayThe13thRaw(false);
     setPinnedAccountsRaw([]);
     setPinnedCategoriesRaw([]);
+    setIsLiquidGlassEnabledRaw(true);
+    try {
+      localStorage.removeItem("liquid_glass_enabled");
+      document.documentElement.classList.add("theme-liquid-glass");
+    } catch {}
   }, [getScopedKey]);
 
   return {
@@ -446,6 +488,9 @@ export function useUserPreferences(session: Session | null) {
     togglePinAccount,
     pinnedCategories,
     togglePinCategory,
+    // Appearance: Liquid Glass theme
+    isLiquidGlassEnabled,
+    toggleLiquidGlass,
     // Lifecycle
     hydrateFromMetadata,
     resetPreferences,

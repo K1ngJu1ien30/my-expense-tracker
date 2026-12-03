@@ -17,6 +17,7 @@ import {
 import { useAccounts, useAuthPrefs, useCreditCards, useLedger, useSharedPoolsContext, useUIActions } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { BACKDROP_TRANSITION, IOS_EASE, SHEET_VARIANTS } from "@/lib/motion";
 import { cn, dateKeyToUtcMs, formatLocalDate } from "@/lib/utils";
 import CustomDatePicker from "@/components/CustomDatePicker";
 import {
@@ -87,8 +88,11 @@ export default function CreditCardPaymentModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Inline "Record Statement" drawer state
-  const [showAddStatement, setShowAddStatement] = useState(false);
+  // Inline "Record Statement" drawer state — initialize from prefill on frame 0
+  // so opening in Record Statement mode never collides with the sheet entrance transition.
+  const [showAddStatement, setShowAddStatement] = useState(
+    () => Boolean(initialPrefill?.openStatementForm)
+  );
   const [stDate, setStDate] = useState<string>(() => formatLocalDate());
   const [dueDate, setDueDate] = useState<string>(() =>
     formatLocalDate(new Date(Date.now() + 20 * 86400000))
@@ -557,16 +561,20 @@ export default function CreditCardPaymentModal({
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cc-payment-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              onClose();
-            }
-          }}
         >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={BACKDROP_TRANSITION}
+            onClick={onClose}
+            aria-hidden="true"
+            className="absolute inset-0 bg-black/50"
+          />
           <motion.div
             drag="y"
             dragControls={dragControls}
@@ -574,11 +582,11 @@ export default function CreditCardPaymentModal({
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.5 }}
             onDragEnd={handleDragEnd}
-            initial={{ y: "100%", opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: "100%", opacity: 0 }}
-            transition={{ type: "spring", damping: 28, stiffness: 300 }}
-            className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] shadow-heavy border border-border/50 max-h-[92dvh] flex flex-col overflow-hidden text-foreground"
+            variants={SHEET_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="relative z-10 bg-card glass-modal w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] shadow-heavy border border-border/50 max-h-[92dvh] flex flex-col overflow-hidden text-foreground will-change-transform"
           >
             {/* Header */}
             <div className="shrink-0 pt-3 px-5 pb-3.5 border-b border-border/30 bg-muted/20 relative">
@@ -803,12 +811,12 @@ export default function CreditCardPaymentModal({
                       </button>
                     </div>
 
-                    {/* Inline Statement Form */}
+                    {/* Inline Statement Form — GPU-only fade/slide, never animates height */}
                     {showAddStatement && (
                       <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.18, ease: IOS_EASE }}
                         className="p-3.5 bg-card rounded-xl border border-border space-y-3"
                       >
                         <span className="text-xs font-bold text-foreground block">

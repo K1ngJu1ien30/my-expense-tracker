@@ -573,7 +573,7 @@ export default function SalaryPlanner() {
                     <CustomSelect
                       value={String(editBillingDay)}
                       onChange={setEditBillingDay}
-                      options={Array.from({ length: 28 }, (_, i) => ({
+                      options={Array.from({ length: 31 }, (_, i) => ({
                         value: String(i + 1),
                         label: `Day ${i + 1}`,
                       }))}

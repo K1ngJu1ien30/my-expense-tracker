@@ -71,6 +71,28 @@ export default function CreditCardsDashboardPage() {
   const [showAllCharges, setShowAllCharges] = useState(false);
   const [showAllRepayments, setShowAllRepayments] = useState(false);
 
+  // Pre-warm lazy credit-card modal chunks on idle so opening Pay Card or
+  // Record Statement transitions immediately without a chunk-load stall.
+  useEffect(() => {
+    const warm = () => {
+      void import("@/components/CreditCardPaymentModal");
+      void import("@/components/credit-cards/CardSettingsSheet");
+      void import("@/components/CreditCardCashbackModal");
+      void import("@/components/CreditCardFinanceChargeModal");
+    };
+    const id =
+      typeof window !== "undefined" && "requestIdleCallback" in window
+        ? (window as Window & { requestIdleCallback: (cb: () => void) => number }).requestIdleCallback(warm)
+        : setTimeout(warm, 350);
+    return () => {
+      if (typeof window !== "undefined" && "cancelIdleCallback" in window && typeof id === "number") {
+        (window as Window & { cancelIdleCallback: (h: number) => void }).cancelIdleCallback(id);
+      } else {
+        clearTimeout(id as ReturnType<typeof setTimeout>);
+      }
+    };
+  }, []);
+
   // Close settings sheet on Escape key
   useEffect(() => {
     if (!showSettingsSheet) return;

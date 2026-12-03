@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { useAccounts, useAuthPrefs, useLedger, useUIActions } from "@/lib/context";
 import { deriveQuickTemplates, type QuickTemplate } from "@/lib/quickTemplates";
 import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { BACKDROP_TRANSITION, DIALOG_VARIANTS } from "@/lib/motion";
 
 export default function QuickTemplatesSheet({
   onClose,
@@ -82,19 +83,20 @@ export default function QuickTemplatesSheet({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        transition={BACKDROP_TRANSITION}
         onClick={onClose}
         aria-hidden="true"
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/50"
       />
       <motion.div
-        initial={{ y: 40, opacity: 0, scale: 0.96 }}
-        animate={{ y: 0, opacity: 1, scale: 1 }}
-        exit={{ y: 20, opacity: 0, scale: 0.97 }}
-        transition={{ type: "spring", damping: 26, stiffness: 320 }}
+        variants={DIALOG_VARIANTS}
+        initial="initial"
+        animate="animate"
+        exit="exit"
         role="dialog"
         aria-modal="true"
         aria-labelledby="quick-templates-title"
-        className="relative w-full max-w-md mx-4 bg-card rounded-[2rem] border border-border/50 shadow-heavy p-5 space-y-3"
+        className="relative w-full max-w-md mx-4 bg-card glass-modal rounded-[2rem] border border-border/50 shadow-heavy p-5 space-y-3 will-change-transform"
       >
         <div className="flex items-center gap-2">
           <Zap className="w-4 h-4" style={{ color: activeColor }} aria-hidden="true" />

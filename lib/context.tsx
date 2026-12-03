@@ -197,6 +197,8 @@ type AppContextType = {
   togglePinAccount: (name: string) => Promise<void>;
   pinnedCategories: string[];
   togglePinCategory: (name: string) => Promise<void>;
+  isLiquidGlassEnabled: boolean;
+  toggleLiquidGlass: (val: boolean) => Promise<void>;
   showCreditCardPaymentModal: boolean;
   setShowCreditCardPaymentModal: (val: boolean) => void;
   activePaymentCardId: string | null;
@@ -359,6 +361,8 @@ export type AuthPrefsContextType = Pick<
   | "togglePinAccount"
   | "pinnedCategories"
   | "togglePinCategory"
+  | "isLiquidGlassEnabled"
+  | "toggleLiquidGlass"
   | "isGodMode"
   | "derryActive"
   | "triggerDerry"
@@ -522,6 +526,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     enableFridayThe13th, toggleFridayThe13th,
     pinnedAccounts, togglePinAccount,
     pinnedCategories, togglePinCategory,
+    isLiquidGlassEnabled, toggleLiquidGlass,
   } = prefs;
 
   // ─── Remaining non-preference state ─────────────────────────────────────
@@ -1218,6 +1223,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       enableFridayThe13th, toggleFridayThe13th,
       pinnedAccounts, togglePinAccount,
       pinnedCategories, togglePinCategory,
+      isLiquidGlassEnabled, toggleLiquidGlass,
       isGodMode, derryActive, triggerDerry,
     }),
     [
@@ -1239,6 +1245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       enableFridayThe13th, toggleFridayThe13th,
       pinnedAccounts, togglePinAccount,
       pinnedCategories, togglePinCategory,
+      isLiquidGlassEnabled, toggleLiquidGlass,
       isGodMode, derryActive, triggerDerry,
     ]
   );

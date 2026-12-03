@@ -2,20 +2,40 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { motion, AnimatePresence, PanInfo, useDragControls } from "framer-motion";
-import { X, ArrowRight, Sparkles, ChevronDown, Lock, CreditCard, SlidersHorizontal } from "lucide-react";
+import {
+  X,
+  Sparkles,
+  ChevronDown,
+  Lock,
+  CreditCard,
+  Landmark,
+  Wallet,
+  Smartphone,
+  PiggyBank,
+  TrendingUp,
+} from "lucide-react";
 import Link from "next/link";
-import { cn, formatLocalDate, getLocalDateKeyFromIso, parseLocalDateToIso, roundCurrency } from "@/lib/utils";
+import {
+  cn,
+  formatLocalDate,
+  getCategoryColor,
+  getLocalDateKeyFromIso,
+  parseLocalDateToIso,
+  roundCurrency,
+} from "@/lib/utils";
 import { convertCurrencySafe } from "@/lib/balance";
 
 import { useAccounts, useAuthPrefs, useLedger, useUIActions } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { BACKDROP_TRANSITION, SHEET_VARIANTS } from "@/lib/motion";
 import { getCachedModel, loadModel, predict, type Prediction, type PredictorModel } from "@/lib/categoryPredictor";
 import { AUTO_EXCLUDE_CATEGORIES } from "@/lib/velocity";
 import CustomDatePicker from "@/components/CustomDatePicker";
 import type { CreditCardTxType, Account } from "@/lib/types";
 import { SegmentedControl, type TxType } from "@/components/transaction/SegmentedControl";
 import { AdaptiveFastSelect } from "@/components/transaction/AdaptiveFastSelect";
+import { TransferAccountPair } from "@/components/transaction/TransferAccountPair";
 import { CreditCardContextBanner } from "@/components/transaction/CreditCardContextBanner";
 import { TransactionOptionsRow } from "@/components/transaction/TransactionOptionsRow";
 import { rankAccountsByUsage, rankCategoriesByUsage } from "@/lib/smartSelector";
@@ -69,22 +89,50 @@ export default function TransactionModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [amountError, setAmountError] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
+  const [isAmountFocused, setIsAmountFocused] = useState(false);
 
   // Pre-indexed account lookup maps so keystrokes never linearly scan accountObjects
-  const { accountLookup, creditCardKeys } = useMemo(() => {
+  const accountLookup = useMemo(() => {
     const byKey = new Map<string, Account>();
-    const ccKeys = new Set<string>();
     for (const a of accountObjects) {
       const lower = a.name.trim().toLowerCase();
       byKey.set(lower, a);
       if (a.id) byKey.set(a.id, a);
-      if (a.kind === "credit_card") {
-        ccKeys.add(lower);
-        if (a.id) ccKeys.add(a.id.toLowerCase());
-      }
     }
-    return { accountLookup: byKey, creditCardKeys: ccKeys };
+    return byKey;
   }, [accountObjects]);
+
+  const getAccountLeading = useCallback(
+    (item: string) => {
+      const kind = accountLookup.get(item.trim().toLowerCase())?.kind || "bank";
+      switch (kind) {
+        case "credit_card":
+          return <CreditCard className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />;
+        case "ewallet":
+          return <Smartphone className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />;
+        case "cash":
+          return <Wallet className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />;
+        case "savings":
+          return <PiggyBank className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />;
+        case "investment":
+          return <TrendingUp className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />;
+        default:
+          return <Landmark className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />;
+      }
+    },
+    [accountLookup]
+  );
+
+  const getCategoryLeading = useCallback(
+    (cat: string) => (
+      <span
+        className="w-2 h-2 rounded-full shrink-0"
+        style={{ backgroundColor: getCategoryColor(cat) }}
+        aria-hidden="true"
+      />
+    ),
+    []
+  );
 
   const selectedAcc =
     accountLookup.get(account) || accountLookup.get(account.trim().toLowerCase());
@@ -484,20 +532,21 @@ export default function TransactionModal({
   return (
     <AnimatePresence>
       {isActuallyOpen && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-6">
+        <div className="fixed inset-0 z-[60] flex items-end md:items-center justify-center md:p-6">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={BACKDROP_TRANSITION}
             onClick={handleClose}
             aria-hidden="true"
-            className="absolute inset-0 bg-black/45 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/50"
           />
           <motion.div
-            initial={{ y: 40, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 40, opacity: 0 }}
-            transition={{ type: "spring", damping: 28, stiffness: 280 }}
+            variants={SHEET_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             drag="y"
             dragControls={dragControls}
             dragListener={false}
@@ -507,7 +556,7 @@ export default function TransactionModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby="tx-modal-title"
-            className="relative z-10 w-full max-w-2xl bg-card rounded-t-[2rem] md:rounded-[2rem] border border-border/50 shadow-heavy flex flex-col max-h-[92dvh] md:max-h-[85dvh] overflow-hidden"
+            className="relative z-10 w-full max-w-2xl bg-card glass-modal rounded-t-[2rem] md:rounded-[2rem] border border-border/50 shadow-heavy flex flex-col max-h-[92dvh] md:max-h-[85dvh] overflow-hidden will-change-transform"
           >
             <div
               onPointerDown={(e) => dragControls.start(e)}
@@ -555,11 +604,19 @@ export default function TransactionModal({
                   expands the picker inline only when the user actually needs a
                   non-base currency — which in practice is <5% of saves. */}
               <div
+                style={
+                  !amountError && isAmountFocused
+                    ? {
+                        borderColor: `${accentColor}66`,
+                        boxShadow: `0 0 0 3px ${accentColor}1F`,
+                      }
+                    : undefined
+                }
                 className={cn(
                   "mb-4 py-4 px-4 rounded-3xl transition-all border",
                   amountError
                     ? "bg-rose-500/10 border-rose-500/80 ring-2 ring-rose-500/20"
-                    : "bg-muted/50 border-transparent"
+                    : "bg-slate-100/80 dark:bg-zinc-900/80 border-slate-200/70 dark:border-zinc-800/80"
                 )}
               >
                 <div className="flex items-center justify-center gap-2">
@@ -591,6 +648,8 @@ export default function TransactionModal({
                     aria-invalid={!!amountError}
                     disabled={isPoolLocked}
                     value={amount}
+                    onFocus={() => setIsAmountFocused(true)}
+                    onBlur={() => setIsAmountFocused(false)}
                     onChange={(e) => {
                       if (isPoolLocked) return;
                       hasUserDraftRef.current = true;
@@ -598,8 +657,8 @@ export default function TransactionModal({
                       if (amountError) setAmountError(null);
                     }}
                     className={cn(
-                      "bg-transparent text-5xl font-black tabular-nums outline-none flex-1 min-w-0 text-center placeholder:text-muted",
-                      amountError ? "text-rose-500" : "text-foreground",
+                      "bg-transparent text-5xl font-black tabular-nums outline-none focus:outline-none focus-visible:outline-none flex-1 min-w-0 text-center placeholder:text-slate-300 dark:placeholder:text-zinc-600",
+                      amountError ? "text-rose-500" : "text-slate-900 dark:text-zinc-50",
                       isPoolLocked && "opacity-70 cursor-not-allowed"
                     )}
                   />
@@ -664,56 +723,28 @@ export default function TransactionModal({
                 })()}
               </div>
 
-              <div className="space-y-5">
+              <div className="space-y-4">
                 {txType === "Transfer" ? (
-                  <div className="p-4 bg-muted/30 rounded-2xl border border-border/50 flex flex-col gap-3">
-                    <AdaptiveFastSelect
-                      label="From Account"
-                      items={rankedAccounts}
-                      value={account}
-                      onChange={handleSelectAccount}
-                      accentColor={accentColor}
-                      pinnedItems={pinnedAccounts}
-                      onTogglePin={(val) => void togglePinAccount(val)}
-                      getBadge={(item) =>
-                        creditCardKeys.has(item.toLowerCase()) ? (
-                          <CreditCard className="w-3 h-3 opacity-75" aria-hidden="true" />
-                        ) : null
-                      }
-                      searchPlaceholder="Search accounts..."
-                      disabled={isPoolLocked}
-                    />
-                    <div className="flex justify-center rounded-full relative z-10 w-full -my-1">
-                      <div className="bg-card border border-border p-1 rounded-full shadow-sm text-muted-foreground">
-                        <ArrowRight className="w-3.5 h-3.5 rotate-90" />
-                      </div>
-                    </div>
-                    <AdaptiveFastSelect
-                      label="To Account"
-                      items={rankedAccounts}
-                      value={toAccount}
-                      onChange={handleSelectToAccount}
-                      accentColor={accentColor}
-                      pinnedItems={pinnedAccounts}
-                      onTogglePin={(val) => void togglePinAccount(val)}
-                      getBadge={(item) =>
-                        creditCardKeys.has(item.toLowerCase()) ? (
-                          <CreditCard className="w-3 h-3 opacity-75" aria-hidden="true" />
-                        ) : null
-                      }
-                      searchPlaceholder="Search accounts..."
-                      disabled={isPoolLocked}
-                    />
-                    {accounts.length < 2 ? (
-                      <p className="text-[11px] font-semibold text-amber-500 bg-amber-500/10 px-3 py-1.5 rounded-xl text-center mt-1">
-                        ⚠️ Transfers require at least two accounts.
-                      </p>
-                    ) : account && toAccount && account === toAccount ? (
-                      <p className="text-[11px] font-semibold text-amber-500 bg-amber-500/10 px-3 py-1.5 rounded-xl text-center mt-1">
-                        ⚠️ Source and destination accounts cannot be the same.
-                      </p>
-                    ) : null}
-                  </div>
+                  <TransferAccountPair
+                    accounts={rankedAccounts}
+                    fromAccount={account}
+                    toAccount={toAccount}
+                    onSelectFrom={handleSelectAccount}
+                    onSelectTo={handleSelectToAccount}
+                    onSwap={() => {
+                      userPickedAccountRef.current = true;
+                      userPickedToAccountRef.current = true;
+                      const prevFrom = account;
+                      const prevTo = toAccount;
+                      setAccount(prevTo);
+                      setToAccount(prevFrom);
+                    }}
+                    accentColor={accentColor}
+                    pinnedAccounts={pinnedAccounts}
+                    onTogglePinAccount={(val) => void togglePinAccount(val)}
+                    getLeading={getAccountLeading}
+                    disabled={isPoolLocked}
+                  />
                 ) : (
                   <div>
                     <AdaptiveFastSelect
@@ -724,11 +755,7 @@ export default function TransactionModal({
                       accentColor={accentColor}
                       pinnedItems={pinnedAccounts}
                       onTogglePin={(val) => void togglePinAccount(val)}
-                      getBadge={(item) =>
-                        creditCardKeys.has(item.toLowerCase()) ? (
-                          <CreditCard className="w-3 h-3 opacity-75" aria-hidden="true" />
-                        ) : null
-                      }
+                      getLeading={getAccountLeading}
                       searchPlaceholder="Search accounts..."
                       disabled={isPoolLocked}
                     />
@@ -814,6 +841,7 @@ export default function TransactionModal({
                       accentColor={accentColor}
                       pinnedItems={pinnedCategories}
                       onTogglePin={(val) => void togglePinCategory(val)}
+                      getLeading={getCategoryLeading}
                       searchPlaceholder="Search categories..."
                     />
                   </div>
@@ -848,75 +876,46 @@ export default function TransactionModal({
                   </div>
                 )}
 
-                {/* Compact Options row + Collapsible secondary fields */}
-                {txType === "Expense" ? (
-                  <TransactionOptionsRow
-                    isPoolLocked={isPoolLocked}
-                    isPoolDrawdown={isPoolDrawdown}
-                    isClaimable={isClaimable}
-                    onToggleClaimable={handleToggleClaimable}
-                    showMoreOptions={showMoreOptions}
-                    onToggleMoreOptions={() => setShowMoreOptions(v => !v)}
-                    isVelocityOverride={isVelocityOverride}
-                    effectivelyExcluded={effectivelyExcluded}
-                    onCycleVelocity={cycleVelocity}
+                {/* Always-visible Sub-category / Note (Optional) */}
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Sub-category / Note (Optional)"
+                    aria-label="Note"
+                    value={note}
+                    onChange={(e) => {
+                      hasUserDraftRef.current = true;
+                      setNote(e.target.value);
+                    }}
+                    className="w-full bg-slate-100/90 dark:bg-zinc-900/80 text-sm px-4 py-2.5 rounded-xl border border-slate-200/80 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 outline-none focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-primary/20 transition-all font-medium placeholder:text-slate-400 dark:placeholder:text-zinc-500"
+                  />
+                </div>
+
+                {/* Secondary Options (Date · Claimable · Velocity) tucked neatly inside More */}
+                <TransactionOptionsRow
+                  isExpense={txType === "Expense"}
+                  isPoolLocked={isPoolLocked}
+                  isPoolDrawdown={isPoolDrawdown}
+                  isClaimable={isClaimable}
+                  onToggleClaimable={handleToggleClaimable}
+                  showMoreOptions={showMoreOptions}
+                  onToggleMoreOptions={() => setShowMoreOptions(v => !v)}
+                  isVelocityOverride={isVelocityOverride}
+                  hasCustomDate={date !== formatLocalDate()}
+                  effectivelyExcluded={effectivelyExcluded}
+                  onCycleVelocity={cycleVelocity}
+                  accentColor={accentColor}
+                >
+                  <CustomDatePicker
+                    value={date}
+                    onChange={setDate}
                     accentColor={accentColor}
                   />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setShowMoreOptions(v => !v)}
-                    aria-expanded={showMoreOptions}
-                    className={cn(
-                      "w-full px-3 py-2 rounded-xl text-[11px] font-bold tracking-wide transition-colors border flex items-center justify-center gap-1.5 active:scale-[0.98]",
-                      showMoreOptions
-                        ? "bg-muted text-foreground border-border"
-                        : "bg-muted/60 text-muted-foreground border-border/60 hover:bg-muted"
-                    )}
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{showMoreOptions ? "Hide Date & Note" : "More options (Date · Note)"}</span>
-                    {(date !== formatLocalDate() || note.trim().length > 0) && !showMoreOptions && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                    )}
-                  </button>
-                )}
-
-                <AnimatePresence initial={false}>
-                  {showMoreOptions && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.18 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="space-y-2 pt-0.5 pb-1">
-                        <CustomDatePicker
-                          value={date}
-                          onChange={setDate}
-                          accentColor={accentColor}
-                        />
-
-                        <input
-                          type="text"
-                          placeholder="Sub-category / Note (Optional)"
-                          aria-label="Note"
-                          value={note}
-                          onChange={(e) => {
-                            hasUserDraftRef.current = true;
-                            setNote(e.target.value);
-                          }}
-                          className="w-full bg-muted text-sm px-4 py-2.5 rounded-xl border border-border/50 text-foreground outline-none focus:ring-2 focus:ring-primary/20 transition-all font-medium placeholder:text-muted-foreground/70"
-                        />
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                </TransactionOptionsRow>
               </div>
             </div>
 
-            <div className="shrink-0 px-6 pt-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 border-t border-border/50 bg-card/95 backdrop-blur-md">
+            <div className="shrink-0 px-6 pt-3 pb-[calc(16px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 border-t border-border/50 bg-card/95 backdrop-blur-md">
               <button
                 type="button"
                 disabled={isSubmitting}

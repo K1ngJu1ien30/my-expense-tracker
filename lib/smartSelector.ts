@@ -1,19 +1,17 @@
 import { isPersonalExpense, isPersonalIncome } from "@/lib/sharedPools";
 import type { Transaction } from "@/lib/types";
 
-export type AdaptiveLayoutMode = "single-row" | "compact-grid" | "expandable";
+export type AdaptiveLayoutMode = "compact-row" | "expandable";
 
 const MS_PER_DAY = 86_400_000;
 
 /**
  * Determine the adaptive layout mode from the total number of items:
- * - 1–4: single clean equal-width row
- * - 5–8: compact 2-row wrap grid
- * - 9+:  Top 6 + expandable "All (N)" grid with search
+ * - 1–5: single clean wrap row (zero extra toggles)
+ * - 6+:  Top 5 smart-ranked horizontal quick row + single "All (N)" expand trigger
  */
 export function getAdaptiveLayoutMode(count: number): AdaptiveLayoutMode {
-  if (count <= 4) return "single-row";
-  if (count <= 8) return "compact-grid";
+  if (count <= 5) return "compact-row";
   return "expandable";
 }
 
@@ -122,13 +120,13 @@ export function rankCategoriesByUsage(
 }
 
 /**
- * Return the Top N items to display in collapsed 9+ mode, ensuring the currently
+ * Return the Top N items to display in collapsed 6+ mode, ensuring the currently
  * selected item remains visible even if it sits outside the top slice.
  */
 export function computeVisibleTopItems<T extends string>(
   rankedItems: T[],
   selectedValue: string,
-  limit: number = 6
+  limit: number = 5
 ): T[] {
   if (rankedItems.length <= limit) return rankedItems;
   const top = rankedItems.slice(0, limit);

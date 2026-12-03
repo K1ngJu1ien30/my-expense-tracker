@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, supabaseHost } from "@/lib/supabase";
 import { useAuthPrefs, useUIActions } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import { Lock, Mail, Key, Sparkles } from "lucide-react";
@@ -15,10 +15,12 @@ export default function AuthScreen() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
+    const [errorDetail, setErrorDetail] = useState<string | null>(null);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
+        setErrorDetail(null);
 
         // Note: missing Supabase env vars are now caught loudly in
         // `lib/supabase.ts` (dev throws, prod logs + uses an obvious fake
@@ -43,8 +45,17 @@ export default function AuthScreen() {
                 triggerToast("Account created successfully! Check your email.");
             }
         } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : "Failed to authenticate.";
-            triggerToast(message);
+            const errName = error instanceof Error ? error.name : "Error";
+            const rawMessage = error instanceof Error ? error.message : "Failed to authenticate.";
+            const isNetworkError =
+                errName === "AuthRetryableFetchError" ||
+                errName === "TypeError" ||
+                /failed to fetch|network|load failed/i.test(rawMessage);
+            const displayMessage = isNetworkError
+                ? `Network error (${errName}: ${rawMessage}) reaching ${supabaseHost}.`
+                : rawMessage;
+            setErrorDetail(displayMessage);
+            triggerToast(displayMessage);
             NativeHaptics.errorShake();
         } finally {
             setLoading(false);
@@ -109,6 +120,15 @@ export default function AuthScreen() {
                         </div>
                     )}
 
+                    {errorDetail && (
+                        <p
+                            role="alert"
+                            className="text-xs font-semibold text-rose-500 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2 text-center break-words"
+                        >
+                            {errorDetail}
+                        </p>
+                    )}
+
                     <button
                         disabled={loading}
                         type="submit"
@@ -122,11 +142,11 @@ export default function AuthScreen() {
 
                 <div className="mt-6 text-center flex flex-col gap-3">
                     {isReset ? (
-                       <button onClick={() => setIsReset(false)} className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors">
+                       <button type="button" onClick={() => { setIsReset(false); setErrorDetail(null); }} className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors">
                             Back to Sign In
                        </button>
                     ) : (
-                       <button onClick={() => setIsLogin(!isLogin)} className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors">
+                       <button type="button" onClick={() => { setIsLogin(!isLogin); setErrorDetail(null); }} className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors">
                            {isLogin ? "New to Tracker? Create an account." : "Already have an account? Sign In."}
                        </button>
                     )}

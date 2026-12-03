@@ -310,6 +310,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const {
     session,
     authLoading,
+    isLiquidGlassEnabled,
   } = useAuthPrefs();
   const {
     setShowTransactionModal,
@@ -358,7 +359,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (localStorage.getItem("amoled") === "true") {
       document.documentElement.classList.add("amoled");
     }
+    const savedGlass = localStorage.getItem("liquid_glass_enabled");
+    document.documentElement.classList.toggle("theme-liquid-glass", savedGlass !== "false");
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("theme-liquid-glass", isLiquidGlassEnabled);
+  }, [isLiquidGlassEnabled]);
 
   // Dynamic SystemBars status bar contrast sync (native Capacitor only)
   useEffect(() => {
@@ -453,18 +460,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthGate>
-      <div className="relative w-full min-h-[100dvh] bg-background flex flex-col lg:flex-row overflow-x-hidden">
+      <div className="relative w-full min-h-[100dvh] bg-background app-shell-canvas flex flex-col lg:flex-row overflow-x-hidden">
+        <div aria-hidden="true" className="liquid-glass-ambient-canvas" />
         <VolatileStatusOverlays />
 
         {/* Desktop Sidebar (hidden on mobile, visible on lg+) */}
         <DesktopSidebar onOpenAdd={() => setShowTransactionModal(true)} />
 
         {/* Main Content Canvas */}
-        <div className="flex-1 min-w-0 flex flex-col min-h-[100dvh]">
+        <div className="relative z-10 flex-1 min-w-0 flex flex-col min-h-[100dvh]">
           <PullToRefreshController scrollContainerRef={mainRef} />
           <main
             ref={mainRef}
-            className="flex-1 w-full overflow-y-auto hide-scrollbar relative pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[calc(7rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] lg:pt-0 lg:pb-8"
+            className="flex-1 w-full overflow-y-auto hide-scrollbar relative pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[calc(8rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] lg:pt-0 lg:pb-8"
           >
             <div className="w-full max-w-7xl mx-auto">
               {children}
@@ -473,8 +481,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
 
         <InstallPrompt />
-        <GlobalModalsHost />
         <BottomNav onOpenAdd={() => setShowTransactionModal(true)} />
+        <GlobalModalsHost />
         <div
           id="app-privacy-blur"
           aria-hidden="true"

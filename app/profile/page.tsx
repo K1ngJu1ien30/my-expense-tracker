@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, Tags, Moon, ChevronRight, Edit2, Check, CircleDollarSign, ShieldAlert, Palette, Database, LogOut, Lock, Wallet, PiggyBank, UtensilsCrossed, TrendingUp, Fingerprint, Package, CreditCard, FileSpreadsheet, Users } from "lucide-react";
+import { Trash2, Tags, Moon, ChevronRight, Edit2, Check, CircleDollarSign, ShieldAlert, Palette, Database, LogOut, Lock, Wallet, PiggyBank, UtensilsCrossed, TrendingUp, Fingerprint, Package, CreditCard, FileSpreadsheet, Users, Sparkles } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useAccounts, useAuthPrefs, useLedger, usePlanningVault, useUIActions } from "@/lib/context";
@@ -66,6 +66,7 @@ export default function ProfilePage() {
     isSharedPoolsEnabled, toggleSharedPools,
     enableTimeBasedGreeting, toggleTimeBasedGreeting,
     enableFridayThe13th, toggleFridayThe13th,
+    isLiquidGlassEnabled, toggleLiquidGlass,
     session,
   } = useAuthPrefs();
   const {
@@ -509,6 +510,36 @@ export default function ProfilePage() {
             </button>
           </div>
 
+          <div
+            role="switch"
+            aria-checked={isLiquidGlassEnabled}
+            aria-label="Liquid Glass theme"
+            tabIndex={0}
+            className="w-full flex items-center justify-between p-4 active:bg-muted/50 transition-colors cursor-pointer"
+            onClick={() => void toggleLiquidGlass(!isLiquidGlassEnabled)}
+            onKeyDown={switchKey(() => void toggleLiquidGlass(!isLiquidGlassEnabled))}
+          >
+            <div className="flex items-center gap-3">
+              <div className="bg-sky-500/10 p-2 rounded-xl text-sky-500">
+                <Sparkles className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <span className="font-semibold text-foreground text-sm block">Liquid Glass</span>
+                <p className="text-[10px] text-muted-foreground leading-none mt-0.5">
+                  Frosted Apple glass surfaces &amp; ambient glow
+                </p>
+              </div>
+            </div>
+            <button
+              aria-hidden="true"
+              tabIndex={-1}
+              className={`w-12 h-7 rounded-full transition-colors relative flex items-center pointer-events-none ${isLiquidGlassEnabled ? 'border-transparent' : 'bg-muted border border-border'}`}
+              style={isLiquidGlassEnabled ? { backgroundColor: accentColor } : {}}
+            >
+              <div className={`w-5 h-5 bg-card rounded-full shadow-sm absolute transition-transform ${isLiquidGlassEnabled ? 'translate-x-[24px]' : 'translate-x-[3px]'}`} />
+            </button>
+          </div>
+
         </div>
       </div>
 
@@ -859,7 +890,7 @@ export default function ProfilePage() {
 
       {/* App Version Info */}
       <div className="text-center py-2 text-xs font-medium text-muted-foreground/60 select-none">
-        Expense Tracker Pro v4.1.1
+        Expense Tracker Pro v4.2.0
       </div>
 
       {/* Clear Data Confirm Modal */}

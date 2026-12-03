@@ -9,16 +9,117 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuthPrefs } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
+import { useHasOpenModal } from "@/lib/modalBackStack";
 
 const QuickTemplatesSheet = dynamic(() => import("./QuickTemplatesSheet"), { ssr: false });
 
 /** How long (ms) the FAB must be held before the quick-templates sheet opens. */
 const LONG_PRESS_MS = 450;
 
+const NON_KEYBOARD_INPUT_TYPES = new Set([
+  "checkbox",
+  "radio",
+  "button",
+  "submit",
+  "reset",
+  "range",
+  "color",
+  "file",
+]);
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement) return !target.readOnly && !target.disabled;
+  if (target instanceof HTMLInputElement) {
+    if (target.readOnly || target.disabled) return false;
+    return !NON_KEYBOARD_INPUT_TYPES.has((target.type || "text").toLowerCase());
+  }
+  return false;
+}
+
+function useIsKeyboardOpen(): boolean {
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    let baselineHeight = window.visualViewport?.height ?? window.innerHeight;
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearBlurTimer = () => {
+      if (blurTimer) {
+        clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+    };
+
+    const handleViewportResize = () => {
+      const vv = window.visualViewport;
+      const currentHeight = vv ? vv.height : window.innerHeight;
+      if (currentHeight > baselineHeight) {
+        baselineHeight = currentHeight;
+      }
+      const heightDrop = baselineHeight - currentHeight;
+      if (heightDrop > 140) {
+        clearBlurTimer();
+        setKeyboardOpen(true);
+      } else if (heightDrop < 80 && !isEditableKeyboardTarget(document.activeElement)) {
+        setKeyboardOpen(false);
+      }
+    };
+
+    const handleOrientationChange = () => {
+      setTimeout(() => {
+        baselineHeight = window.visualViewport?.height ?? window.innerHeight;
+        setKeyboardOpen(false);
+      }, 200);
+    };
+
+    const handleFocusIn = (e: FocusEvent) => {
+      if (window.innerWidth >= 1024) return;
+      if (isEditableKeyboardTarget(e.target)) {
+        clearBlurTimer();
+        setKeyboardOpen(true);
+      }
+    };
+
+    const handleFocusOut = () => {
+      if (window.innerWidth >= 1024) return;
+      clearBlurTimer();
+      blurTimer = setTimeout(() => {
+        const vv = window.visualViewport;
+        const currentHeight = vv ? vv.height : window.innerHeight;
+        const stillShrunk = baselineHeight - currentHeight > 140;
+        if (!stillShrunk && !isEditableKeyboardTarget(document.activeElement)) {
+          setKeyboardOpen(false);
+        }
+      }, 120);
+    };
+
+    window.visualViewport?.addEventListener("resize", handleViewportResize);
+    window.addEventListener("orientationchange", handleOrientationChange);
+    document.addEventListener("focusin", handleFocusIn);
+    document.addEventListener("focusout", handleFocusOut);
+
+    return () => {
+      clearBlurTimer();
+      window.visualViewport?.removeEventListener("resize", handleViewportResize);
+      window.removeEventListener("orientationchange", handleOrientationChange);
+      document.removeEventListener("focusin", handleFocusIn);
+      document.removeEventListener("focusout", handleFocusOut);
+    };
+  }, []);
+
+  return keyboardOpen;
+}
+
 export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
   const pathname = usePathname();
   const { accentColor } = useAuthPrefs();
   const activeColor = accentColor || "#3b82f6";
+  const hasOpenModal = useHasOpenModal();
+  const isKeyboardOpen = useIsKeyboardOpen();
 
   const isHome = pathname === "/";
   const isStats = pathname.startsWith("/analytics");
@@ -74,15 +175,18 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
     clearPressTimer();
   }, [clearPressTimer]);
 
+  const hideNav = hasOpenModal || isKeyboardOpen || showQuickSheet;
+
   return (
     <>
-      <nav
-        aria-label="Primary"
-        style={{
-          bottom: "calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
-        }}
-        className="lg:hidden fixed left-3 right-3 sm:left-4 sm:right-4 mx-auto max-w-md z-50 rounded-full liquid-glass-dock px-2.5 py-2 flex items-center justify-between gap-1"
-      >
+      {!hideNav && (
+        <nav
+          aria-label="Primary"
+          style={{
+            bottom: "calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
+          }}
+          className="lg:hidden fixed left-3 right-3 sm:left-4 sm:right-4 mx-auto max-w-md z-30 rounded-full liquid-glass-dock glass-chrome min-h-[68px] px-3 py-2 flex items-center justify-between gap-1"
+        >
         {(
           [
             { href: "/", label: "Home", icon: Home, active: isHome },
@@ -97,7 +201,7 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
             onClick={() => NativeHaptics.lightTick()}
             style={active ? { color: activeColor } : undefined}
             className={cn(
-              "relative flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-full transition-colors select-none",
+              "relative flex-1 flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-full transition-colors select-none",
               !active && "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -105,12 +209,11 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
               <motion.span
                 layoutId="bottom-nav-active-pill"
                 transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                style={{ backgroundColor: `${activeColor}1A` }}
-                className="absolute inset-0 rounded-full -z-10 border border-white/25 dark:border-white/10"
+                className="absolute inset-0 rounded-full -z-10 liquid-glass-active-pill glass-pill"
               />
             )}
-            <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
-            <span className={cn("text-[10px] leading-none", active ? "font-bold" : "font-medium")}>
+            <Icon className="w-[22px] h-[22px]" strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
+            <span className={cn("text-[11px] leading-none", active ? "font-bold" : "font-medium")}>
               {label}
             </span>
           </Link>
@@ -126,9 +229,9 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
           onContextMenu={(e) => e.preventDefault()}
           style={{
             backgroundColor: activeColor,
-            boxShadow: `0 6px 20px -2px ${activeColor}66, inset 0 1px 0 rgba(255,255,255,0.4)`,
+            boxShadow: `0 8px 22px -2px ${activeColor}66, inset 0 1.5px 0 rgba(255,255,255,0.45)`,
           }}
-          className="w-12 h-12 mx-1 rounded-full text-white flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform select-none touch-none border border-white/25"
+          className="w-[52px] h-[52px] mx-1 rounded-full text-white flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform select-none touch-none border border-white/30"
         >
           <Plus className="w-6 h-6" strokeWidth={2.75} aria-hidden="true" />
         </button>
@@ -147,7 +250,7 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
             onClick={() => NativeHaptics.lightTick()}
             style={active ? { color: activeColor } : undefined}
             className={cn(
-              "relative flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-full transition-colors select-none",
+              "relative flex-1 flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-full transition-colors select-none",
               !active && "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -155,17 +258,17 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
               <motion.span
                 layoutId="bottom-nav-active-pill"
                 transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                style={{ backgroundColor: `${activeColor}1A` }}
-                className="absolute inset-0 rounded-full -z-10 border border-white/25 dark:border-white/10"
+                className="absolute inset-0 rounded-full -z-10 liquid-glass-active-pill glass-pill"
               />
             )}
-            <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
-            <span className={cn("text-[10px] leading-none", active ? "font-bold" : "font-medium")}>
+            <Icon className="w-[22px] h-[22px]" strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
+            <span className={cn("text-[11px] leading-none", active ? "font-bold" : "font-medium")}>
               {label}
             </span>
           </Link>
         ))}
-      </nav>
+        </nav>
+      )}
 
       {/*
         Quick Templates sheet.

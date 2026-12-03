@@ -4,6 +4,8 @@ import { Settings, X, Bell, Sliders, ChevronRight, Receipt } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { NativeHaptics } from "@/lib/haptics";
 import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { BACKDROP_TRANSITION, SHEET_VARIANTS } from "@/lib/motion";
+import { motion } from "framer-motion";
 import { APR_TIER_PRESETS } from "@/lib/interestEngine";
 import type { Account, CreditCardDetails } from "@/lib/types";
 
@@ -31,14 +33,24 @@ export default function CardSettingsSheet({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cc-settings-sheet-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] border border-border/70 shadow-heavy overflow-hidden flex flex-col max-h-[88dvh]">
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={BACKDROP_TRANSITION}
+        onClick={onClose}
+        aria-hidden="true"
+        className="absolute inset-0 bg-black/50"
+      />
+      <motion.div
+        variants={SHEET_VARIANTS}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className="relative z-10 bg-card glass-modal w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] border border-border/70 shadow-heavy overflow-hidden flex flex-col max-h-[88dvh] will-change-transform"
+      >
         <div className="px-5 py-4 border-b border-border/40 bg-muted/20 flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -194,7 +206,7 @@ export default function CardSettingsSheet({
             </button>
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }
