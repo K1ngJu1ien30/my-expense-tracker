@@ -52,7 +52,7 @@ function VolatileStatusOverlays({ unauthenticated = false }: { unauthenticated?:
             transition={{ duration: 0.18 }}
             role="status"
             aria-live="polite"
-            className="fixed top-[calc(0.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] sm:top-3 left-1/2 -translate-x-1/2 z-[40] flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card/85 text-muted-foreground border border-border/50 backdrop-blur-md shadow-sm text-[10px] font-semibold tracking-tight pointer-events-none"
+            className="fixed top-[calc(0.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] sm:top-3 left-1/2 -translate-x-1/2 z-[40] flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card/85 text-muted-foreground border border-border/50 glass-chrome shadow-sm text-[10px] font-semibold tracking-tight pointer-events-none"
           >
             <RefreshCw className="w-2.5 h-2.5 animate-spin shrink-0" aria-hidden="true" />
             <span>Syncing…</span>
@@ -198,7 +198,7 @@ function PullToRefreshController({
     <div
       aria-hidden="true"
       style={{ transform: `translate(-50%, ${Math.min(48, pullDistance * 0.55)}px)` }}
-      className="fixed top-[calc(0.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] left-1/2 z-[45] flex items-center gap-1.5 px-3 py-1 rounded-full bg-card/95 text-foreground border border-border/60 backdrop-blur-md shadow-md text-[11px] font-bold pointer-events-none"
+      className="fixed top-[calc(0.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] left-1/2 z-[45] flex items-center gap-1.5 px-3 py-1 rounded-full bg-card/95 text-foreground border border-border/60 glass-chrome shadow-md text-[11px] font-bold pointer-events-none"
     >
       <RefreshCw
         className={`w-3 h-3 shrink-0 transition-transform ${ready ? "rotate-180 text-primary" : "text-muted-foreground"}`}
@@ -311,6 +311,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     session,
     authLoading,
     isLiquidGlassEnabled,
+    accentColor,
   } = useAuthPrefs();
   const {
     setShowTransactionModal,
@@ -366,6 +367,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     document.documentElement.classList.toggle("theme-liquid-glass", isLiquidGlassEnabled);
   }, [isLiquidGlassEnabled]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--accent", accentColor || "#3b82f6");
+  }, [accentColor]);
 
   // Dynamic SystemBars status bar contrast sync (native Capacitor only)
   useEffect(() => {

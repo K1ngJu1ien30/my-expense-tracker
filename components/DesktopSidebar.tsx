@@ -220,6 +220,7 @@ export default function DesktopSidebar({ onOpenAdd }: DesktopSidebarProps) {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={item.isActive ? "page" : undefined}
               onClick={() => NativeHaptics.lightTick()}
               style={
                 item.isActive

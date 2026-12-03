@@ -24,7 +24,7 @@ export default function GlobalConfirmDialog() {
             exit={{ opacity: 0 }}
             onClick={closeConfirm}
             aria-hidden="true"
-            className="absolute inset-0 bg-black/40 backdrop-blur-md"
+            className="absolute inset-0 bg-black/50"
           />
           <motion.div
             initial={{ y: 20, opacity: 0, scale: 0.95 }}
@@ -34,7 +34,7 @@ export default function GlobalConfirmDialog() {
             aria-modal="true"
             aria-labelledby="confirm-title"
             aria-describedby="confirm-message"
-            className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 space-y-4 border border-border/50"
+            className="bg-card glass-modal w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 space-y-4 border border-border/50"
           >
             <div>
               <h3 id="confirm-title" className="font-bold text-lg text-foreground leading-tight">

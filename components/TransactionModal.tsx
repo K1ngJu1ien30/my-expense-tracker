@@ -915,11 +915,14 @@ export default function TransactionModal({
               </div>
             </div>
 
-            <div className="shrink-0 px-6 pt-3 pb-[calc(16px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 border-t border-border/50 bg-card/95 backdrop-blur-md">
+            <div className="shrink-0 px-6 pt-3 pb-[calc(16px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 border-t border-border/50 bg-card/90">
               <button
                 type="button"
                 disabled={isSubmitting}
-                style={{ backgroundColor: accentColor, boxShadow: `0 0 15px ${accentColor}4D` }}
+                style={{
+                  backgroundColor: accentColor,
+                  boxShadow: `0 4px 16px ${accentColor}45, inset 0 1px 0 rgba(255,255,255,0.28)`,
+                }}
                 className={cn(
                   "w-full text-white py-3.5 rounded-xl font-bold active:scale-[0.98] transition-all flex items-center justify-center gap-2",
                   isSubmitting && "opacity-70 cursor-not-allowed pointer-events-none"

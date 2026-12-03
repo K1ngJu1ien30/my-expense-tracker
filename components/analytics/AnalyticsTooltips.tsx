@@ -26,7 +26,7 @@ export const PieTooltip = ({ active, payload }: TooltipProps) => {
         ? Number(first.payload.percentage).toFixed(1)
         : "0";
     return (
-      <div className="bg-card/95 backdrop-blur-2xl border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[160px]">
+      <div className="bg-card glass-modal border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[160px]">
         <p className="text-xs font-bold text-muted-foreground mb-1.5 pb-1 border-b border-border/40">
           {name}
         </p>
@@ -49,7 +49,7 @@ export const PieTooltip = ({ active, payload }: TooltipProps) => {
 export const BarTooltip = ({ active, payload, label }: TooltipProps) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-card/95 backdrop-blur-2xl border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[150px]">
+      <div className="bg-card glass-modal border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[150px]">
         <p className="text-xs font-bold text-muted-foreground mb-2 pb-1.5 border-b border-border/40">
           {label}
         </p>
@@ -80,7 +80,7 @@ export const BarTooltip = ({ active, payload, label }: TooltipProps) => {
 export const VelocityTooltip = ({ active, payload, label }: TooltipProps) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-card/95 backdrop-blur-2xl border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[130px]">
+      <div className="bg-card glass-modal border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[130px]">
         <p className="text-xs font-bold text-muted-foreground mb-2 pb-2 border-b border-border/40">
           Day {label}
         </p>

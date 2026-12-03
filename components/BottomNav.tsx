@@ -201,7 +201,7 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
             onClick={() => NativeHaptics.lightTick()}
             style={active ? { color: activeColor } : undefined}
             className={cn(
-              "relative flex-1 flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-full transition-colors select-none",
+              "relative z-0 flex-1 flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-full transition-colors select-none",
               !active && "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -250,7 +250,7 @@ export default function BottomNav({ onOpenAdd }: { onOpenAdd: () => void }) {
             onClick={() => NativeHaptics.lightTick()}
             style={active ? { color: activeColor } : undefined}
             className={cn(
-              "relative flex-1 flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-full transition-colors select-none",
+              "relative z-0 flex-1 flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-full transition-colors select-none",
               !active && "text-muted-foreground hover:text-foreground"
             )}
           >

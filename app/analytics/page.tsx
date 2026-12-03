@@ -697,15 +697,17 @@ export default function AnalyticsPage() {
           </p>
         </div>
 
-        <div className="bg-card p-1 rounded-2xl border border-border/50 shadow-soft flex items-center gap-1">
+        <div className="bg-card glass-chrome p-1 rounded-2xl border border-border/50 shadow-soft flex items-center gap-1">
           <button
             type="button"
+            data-glass-segmented={activeTab === "overview" ? "true" : undefined}
+            data-active={activeTab === "overview" ? "true" : undefined}
             onClick={() => {
               setActiveTab("overview");
               NativeHaptics.lightTick();
             }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === "overview"
-                ? "bg-foreground text-background shadow-sm"
+                ? "bg-foreground text-background shadow-sm glass-pill"
                 : "text-muted-foreground hover:text-foreground"
               }`}
           >
@@ -713,12 +715,14 @@ export default function AnalyticsPage() {
           </button>
           <button
             type="button"
+            data-glass-segmented={activeTab === "compare" ? "true" : undefined}
+            data-active={activeTab === "compare" ? "true" : undefined}
             onClick={() => {
               setActiveTab("compare");
               NativeHaptics.lightTick();
             }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === "compare"
-                ? "bg-foreground text-background shadow-sm"
+                ? "bg-foreground text-background shadow-sm glass-pill"
                 : "text-muted-foreground hover:text-foreground"
               }`}
           >
@@ -730,7 +734,7 @@ export default function AnalyticsPage() {
       {activeTab === "overview" ? (
         <>
           {/* ─── Filter Pills ──────────────────────────────────────────────── */}
-          <div className="bg-card p-1.5 rounded-full border border-border/50 shadow-soft flex items-center justify-between gap-1 overflow-x-auto hide-scrollbar">
+          <div className="bg-card glass-chrome p-1.5 rounded-full border border-border/50 shadow-soft flex items-center justify-between gap-1 overflow-x-auto hide-scrollbar">
             {(["WEEK", "MONTH", "YEAR", "CUSTOM"] as const).map((filter) => {
               const isSelected = timeFilter === filter;
               return (

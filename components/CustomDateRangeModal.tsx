@@ -220,14 +220,14 @@ export const CustomDateRangeModal = React.memo(function CustomDateRangeModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/50"
           />
 
           <motion.div
             initial={{ scale: 0.95, opacity: 0, y: 10 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.95, opacity: 0, y: 10 }}
-            className="relative z-10 w-full md:max-w-sm bg-card border border-border/70 rounded-t-[2rem] md:rounded-3xl shadow-heavy p-5 pb-[calc(1.25rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 space-y-4 text-foreground overflow-hidden max-h-[90dvh] overflow-y-auto"
+            className="relative z-10 w-full md:max-w-sm bg-card glass-modal border border-border/70 rounded-t-[2rem] md:rounded-3xl shadow-heavy p-5 pb-[calc(1.25rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 space-y-4 text-foreground overflow-hidden max-h-[90dvh] overflow-y-auto"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border/50 pb-3">
@@ -253,7 +253,7 @@ export const CustomDateRangeModal = React.memo(function CustomDateRangeModal({
                   key={p.id}
                   type="button"
                   onClick={() => applyPreset(p.id)}
-                  className="px-2.5 py-1 rounded-xl bg-muted/60 hover:bg-muted text-[11px] font-bold text-muted-foreground hover:text-foreground shrink-0 border border-border/30 active:scale-95 transition-all"
+                  className="px-2.5 py-1 rounded-xl bg-muted/60 glass-pill hover:bg-muted text-[11px] font-bold text-muted-foreground hover:text-foreground shrink-0 border border-border/30 active:scale-95 transition-all"
                 >
                   {p.label}
                 </button>

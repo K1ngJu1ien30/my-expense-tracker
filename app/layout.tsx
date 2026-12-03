@@ -36,7 +36,7 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark')document.documentElement.classList.add('dark');else if(t==='light')document.documentElement.classList.remove('dark');if(localStorage.getItem('amoled')==='true')document.documentElement.classList.add('amoled');if(localStorage.getItem('liquid_glass_enabled')!=='false')document.documentElement.classList.add('theme-liquid-glass');}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark')document.documentElement.classList.add('dark');else if(t==='light')document.documentElement.classList.remove('dark');if(localStorage.getItem('amoled')==='true')document.documentElement.classList.add('amoled');if(localStorage.getItem('liquid_glass_enabled')!=='false')document.documentElement.classList.add('theme-liquid-glass');var a=localStorage.getItem('pref_accent_color');if(a&&/^#[0-9a-fA-F]{3,8}$/.test(a))document.documentElement.style.setProperty('--accent',a);}catch(e){}})();`,
           }}
         />
       </head>
