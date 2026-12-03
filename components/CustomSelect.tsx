@@ -1,9 +1,12 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useId } from "react";
+import React, { useState, useRef, useEffect, useId, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, Check, Search, X } from "lucide-react";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { IOS_EASE } from "@/lib/motion";
 
 export type SelectOption = {
   value: string;
@@ -44,7 +47,16 @@ export default function CustomSelect({
 }: CustomSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [menuStyle, setMenuStyle] = useState<{
+    left: number;
+    width: number;
+    top?: number;
+    bottom?: number;
+    flipped: boolean;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const id = useId();
 
@@ -74,19 +86,57 @@ export default function CustomSelect({
     );
   }, [normalizedOptions, searchTerm]);
 
-  const closeDropdown = () => {
+  const closeDropdown = useCallback(() => {
     setIsOpen(false);
     setSearchTerm("");
-  };
+  }, []);
 
-  // Click outside listener
+  useBackButtonDismiss(isOpen, closeDropdown);
+
+  const updateMenuPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportH = window.innerHeight;
+    const viewportW = window.innerWidth;
+    const spaceBelow = viewportH - rect.bottom;
+    const spaceAbove = rect.top;
+    const estimatedHeight = 280;
+    const shouldFlip = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+    const width = Math.min(Math.max(rect.width, 160), viewportW - 24);
+    const left = Math.max(12, Math.min(rect.left, viewportW - width - 12));
+
+    if (shouldFlip) {
+      setMenuStyle({
+        left,
+        width,
+        bottom: Math.max(12, viewportH - rect.top + 6),
+        flipped: true,
+      });
+    } else {
+      setMenuStyle({
+        left,
+        width,
+        top: Math.max(12, rect.bottom + 6),
+        flipped: false,
+      });
+    }
+  }, []);
+
+  // Position & outside-click listener (no programmatic focus so keyboard never auto-opens)
   useEffect(() => {
     if (!isOpen) return;
+    updateMenuPosition();
 
-    function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        closeDropdown();
+    function handlePointerOutside(e: MouseEvent | TouchEvent) {
+      const target = e.target as Node;
+      if (
+        containerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
       }
+      closeDropdown();
     }
 
     function handleKeyDown(e: KeyboardEvent) {
@@ -96,23 +146,17 @@ export default function CustomSelect({
       }
     }
 
-    document.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("resize", updateMenuPosition);
+    window.addEventListener("scroll", updateMenuPosition, true);
+    document.addEventListener("mousedown", handlePointerOutside);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("resize", updateMenuPosition);
+      window.removeEventListener("scroll", updateMenuPosition, true);
+      document.removeEventListener("mousedown", handlePointerOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen]);
-
-  // Focus search input when open
-  useEffect(() => {
-    if (isOpen && shouldSearch) {
-      const timer = setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen, shouldSearch]);
+  }, [isOpen, closeDropdown, updateMenuPosition]);
 
   const handleToggle = () => {
     if (disabled) return;
@@ -149,6 +193,7 @@ export default function CustomSelect({
 
       {/* Trigger Button */}
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         role="combobox"
@@ -191,49 +236,59 @@ export default function CustomSelect({
         </motion.div>
       </button>
 
-      {/* Floating Dropdown Popover */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
-            role="listbox"
-            className={`absolute top-full left-0 right-0 mt-2 z-[250] bg-card/95 backdrop-blur-2xl border border-border/70 rounded-2xl shadow-heavy overflow-hidden p-1.5 max-h-64 flex flex-col ${dropdownClassName}`}
-          >
-            {/* Search Input if enabled */}
-            {shouldSearch && (
-              <div className="p-1 mb-1 border-b border-border/40">
-                <div className="flex items-center gap-2 bg-muted/50 rounded-xl px-2.5 py-1.5 border border-border/40">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Search..."
-                    className="w-full bg-transparent text-xs font-semibold outline-none text-foreground placeholder:text-muted-foreground"
-                  />
-                  {searchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchTerm("")}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
+      {/* Portaled Floating Dropdown Popover — auto-flips upward and avoids modal clipping */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isOpen && menuStyle && (
+              <motion.div
+                ref={menuRef}
+                initial={{ opacity: 0, y: menuStyle.flipped ? 6 : -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: menuStyle.flipped ? 6 : -6, scale: 0.98 }}
+                transition={{ duration: 0.16, ease: IOS_EASE }}
+                style={{
+                  position: "fixed",
+                  left: menuStyle.left,
+                  width: menuStyle.width,
+                  top: menuStyle.top,
+                  bottom: menuStyle.bottom,
+                }}
+                role="listbox"
+                className={`z-[90] bg-card glass-modal border border-border/70 rounded-2xl shadow-heavy overflow-hidden p-1.5 flex flex-col will-change-transform ${dropdownClassName}`}
+              >
+                {/* Search Input if enabled */}
+                {shouldSearch && (
+                  <div className="p-1 mb-1 border-b border-border/40 shrink-0">
+                    <div className="flex items-center gap-2 bg-muted/50 rounded-xl px-2.5 py-1.5 border border-border/40">
+                      <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder="Search..."
+                        className="w-full bg-transparent text-xs font-semibold outline-none focus:outline-none focus-visible:outline-none text-foreground placeholder:text-muted-foreground"
+                      />
+                      {searchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchTerm("")}
+                          className="text-muted-foreground hover:text-foreground"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
-            {/* Options List */}
-            <div
-              id={`${id}-listbox`}
-              role="listbox"
-              className="overflow-y-auto space-y-0.5 hide-scrollbar flex-1"
-            >
+                {/* Options List */}
+                <div
+                  id={`${id}-listbox`}
+                  role="listbox"
+                  className="max-h-[240px] overflow-y-auto overscroll-contain space-y-0.5 pb-2 hide-scrollbar"
+                >
               {filteredOptions.length === 0 ? (
                 <div className="py-4 px-3 text-center text-xs text-muted-foreground font-medium">
                   No matching options
@@ -290,10 +345,12 @@ export default function CustomSelect({
                   );
                 })
               )}
-            </div>
-          </motion.div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 }

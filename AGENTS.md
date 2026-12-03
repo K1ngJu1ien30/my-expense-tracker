@@ -14,7 +14,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **Android Debug APK**: `cd android && ./gradlew assembleDebug` (Windows: `.\gradlew.bat assembleDebug`). Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## 2. Read-Only-First Database Safety & Migration Rules
-- **Current Release Baseline**: `v4.1.1` (latest migration: `019_shared_pool_edit_and_delete.sql`; consolidated schema: `supabase/schema.sql`).
+- **Current Release Baseline**: `v4.2.0` (latest migration: `019_shared_pool_edit_and_delete.sql`; consolidated schema: `supabase/schema.sql`).
 - **No Automatic DB Mutations**: Never execute production database DDL or DML without explicit user approval.
 - **Manual Dashboard Execution**: Supabase production migrations are executed manually by the user via Supabase Dashboard SQL Editor, not via Supabase CLI. Do not run destructive CLI migration resets.
 - **Security Definer Functions**: Always revoke `PUBLIC` and `anon` execute privileges on sensitive RPCs (`REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon;`) and grant only to `authenticated, service_role`. Always specify `SET search_path = public, auth, extensions`, prefer built-in `gen_random_uuid()` over `uuid_generate_v4()` inside function bodies, and end RPC/DDL migrations with `NOTIFY pgrst, 'reload schema';`.
@@ -31,12 +31,21 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **Personal Expense / Income Classification**: Always filter transactions with `isPersonalExpense(tx)` and `isPersonalIncome(tx)` from `lib/sharedPools.ts` when computing personal spending, personal income, Analytics, Spending Velocity, Calendar Heatmaps, Food Budget, or Monthly Receipts so `pool_drawdown` and `pool_deposit` never distort personal metrics while preserving full credit card debt and account balances.
 - **Local Calendar & UTC+8 Date Anchoring**: Anchor date-only SQL pool timestamps at UTC noon (`12:00 UTC`) and use local calendar helpers (`formatLocalDate`, `dateKeyToUtcMs`, `getLocalDateKeyFromIso`) so Malaysia (`UTC+8`) and negative UTC offsets never suffer midnight ±1 day shifts.
 
-## 4. Android Build Precautions
-- **Static Export**: The application compiles to static HTML/JS/CSS (`output: "export"` in `next.config.ts`). Never introduce server-only components or Node runtime dependencies in client pages.
+## 4. UI, State & Modularity Architecture (v4.2.0)
+- **Split Domain Contexts (`lib/context.tsx`)**: Always consume narrow domain hooks (`useAuthPrefs`, `useUIActions`, `useUIStatus`, `useSyncStatus`, `useAccounts`, `useLedger`, `usePlanningVault`, `useCreditCards`, `useSharedPoolsContext`) instead of the legacy broad `useAppContext` so background sync ticks and UI status updates do not cascade re-renders across pages.
+- **Lazy-Loaded Modals & Feature Folders**: Dynamically import (`next/dynamic` with `{ ssr: false }`) heavy modals and chart views; keep sub-components organized under `components/analytics/`, `components/credit-cards/`, `components/dashboard/`, `components/profile/accounts/`, `components/shared-pools/`, and `components/transaction/`.
+- **Global Modal Back Stack (`lib/modalBackStack.ts`)**: Every modal, sheet, and portaled picker MUST register via `useBackButtonDismiss(isOpen, onClose)` so Capacitor's Android hardware Back button closes the topmost overlay first and `BottomNav` automatically hides via `useHasOpenModal()`. Keep `BottomNav` at `z-30` and all modals/pickers at `z-[60]`+.
+- **Portaled Dropdowns & Pickers**: `CustomDatePicker` (`z-[80]`), `CustomSelect` (`z-[90]`, auto-flipping upward), `ManageAccountsModal`, and `CategoriesModal` render via `createPortal(..., document.body)` to prevent clipping inside `overflow-hidden` modals or sticky footers. Never programmatically auto-focus search inputs when opening pickers on mobile.
+- **Adaptive Smart Selector (`lib/smartSelector.ts`)**: Ranks accounts and categories by pinned status (`pinnedAccounts` / `pinnedCategories` in `useUserPreferences`) + recency-weighted transaction usage (filtered with `isPersonalExpense` / `isPersonalIncome`). Used by `AdaptiveFastSelect.tsx` and `TransferAccountPair.tsx`.
+- **Shared GPU Motion Presets (`lib/motion.ts`)**: Animate only GPU-composited `transform` and `opacity` using `IOS_EASE`, `SHEET_VARIANTS`, `DIALOG_VARIANTS`, and `BACKDROP_TRANSITION` (avoid `height` animations on modal sub-sections).
+- **Token-Driven Apple Liquid Glass (`app/globals.css`)**: Controlled via `.theme-liquid-glass` on `<html>` (default ON, toggled via `isLiquidGlassEnabled` / `toggleLiquidGlass` and hydrated pre-paint in `app/layout.tsx`). Uses `@custom-variant dark (&:where(.dark, .dark *, .amoled, .amoled *));` and semantic classes `.glass-chrome`, `.glass-surface`, `.glass-modal`, and `.glass-pill` — keep heavy `backdrop-filter` strictly on floating chrome and modals, never on dense scrolling list rows.
+
+## 5. Android Build Precautions
+- **Static Export**: The application compiles to static HTML/JS/CSS (`output: "export"` in `next.config.ts`). Never introduce server-only components or Node runtime dependencies in client pages. Always build against `.env.local` without placeholder env overrides before syncing to Android.
 - **Android Origin & Insets**: WebView uses secure `androidScheme: 'https'`. System bars use CSS insets (`env(safe-area-inset-top)` and `env(safe-area-inset-bottom)`). Do not hardcode device status bar heights.
 - **Release Inspection**: `webContentsDebuggingEnabled` is disabled for release builds in `capacitor.config.ts`.
 
-## 5. Secret & Credential Handling
+## 6. Secret & Credential Handling
 - Never commit `.env.local`, Supabase service role keys, user passwords, or keystore files.
 - The Google Gemini API key is configured by the user at runtime in **Profile → AI Assistant** and stored locally, not in environment variables.
 

@@ -1,158 +1,57 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import {
-  PieChart,
-  Pie,
-  Cell,
-  BarChart,
-  Bar,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
-import { useAppData } from "@/lib/context";
+import dynamic from "next/dynamic";
+import { useAccounts, useAuthPrefs, useLedger } from "@/lib/context";
 import { convertCurrencySafe } from "@/lib/balance";
 import {
   Receipt,
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
-  X,
   Wallet,
   ArrowUpRight,
   ArrowDownRight,
   Store,
   Clock,
   RotateCcw,
-  ChevronDown,
-  ChevronUp,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import MonthlyReceiptModal from "@/components/MonthlyReceiptModal";
-import CustomDateRangeModal from "@/components/CustomDateRangeModal";
+import { AnimatePresence } from "framer-motion";
 import CustomSelect from "@/components/CustomSelect";
 import type { ReceiptMonth } from "@/lib/receiptData";
 import { NativeHaptics } from "@/lib/haptics";
-import { countsTowardVelocity, velocityFilterExplainer } from "@/lib/velocity";
+import { countsTowardVelocity } from "@/lib/velocity";
 import { isPersonalExpense, isPersonalIncome } from "@/lib/sharedPools";
 import { getCategoryColor } from "@/lib/utils";
 import type { Transaction } from "@/lib/types";
 
-type ChartPayload = {
-  name?: string | number;
-  value?: number | string;
-  dataKey?: string | number;
-  fill?: string;
-  stroke?: string;
-  color?: string;
-  payload?: { fill?: string; color?: string; currency?: string; percentage?: number };
-};
-
-type TooltipProps = {
-  active?: boolean;
-  payload?: ChartPayload[];
-  label?: string | number;
-};
-
-const PieTooltip = ({ active, payload }: TooltipProps) => {
-  if (active && payload && payload.length) {
-    const first = payload[0];
-    const { name, value } = first;
-    const color = first.payload?.fill || first.payload?.color || "#ef4444";
-    const pct =
-      first.payload?.percentage !== undefined
-        ? Number(first.payload.percentage).toFixed(1)
-        : "0";
-    return (
-      <div className="bg-card/95 backdrop-blur-2xl border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[160px]">
-        <p className="text-xs font-bold text-muted-foreground mb-1.5 pb-1 border-b border-border/40">
-          {name}
-        </p>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: color }} />
-            <span className="text-xs font-black text-foreground">{pct}%</span>
-          </div>
-          <span className="text-xs font-black text-foreground">
-            {first.payload?.currency || "RM"}{" "}
-            {Number(value).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-          </span>
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
-
-const BarTooltip = ({ active, payload, label }: TooltipProps) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-card/95 backdrop-blur-2xl border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[150px]">
-        <p className="text-xs font-bold text-muted-foreground mb-2 pb-1.5 border-b border-border/40">
-          {label}
-        </p>
-        <div className="space-y-1.5">
-          {payload.map((entry, i) => (
-            <div key={i} className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2 min-w-0">
-                <div
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: entry.fill || entry.color }}
-                />
-                <span className="text-xs font-semibold text-muted-foreground truncate">
-                  {entry.dataKey}
-                </span>
-              </div>
-              <span className="text-xs font-black text-foreground shrink-0">
-                {entry.payload?.currency || ""} {Number(entry.value).toFixed(2)}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
-
-const VelocityTooltip = ({ active, payload, label }: TooltipProps) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-card/95 backdrop-blur-2xl border border-border/60 rounded-2xl shadow-heavy p-3 min-w-[130px]">
-        <p className="text-xs font-bold text-muted-foreground mb-2 pb-2 border-b border-border/40">
-          Day {label}
-        </p>
-        {payload.map((entry, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <div
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: entry.stroke || entry.color }}
-            />
-            <span className="text-xs font-black text-foreground">
-              {entry.payload?.currency || ""} {Number(entry.value).toFixed(2)}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return null;
-};
+const MonthlyReceiptModal = dynamic(() => import("@/components/MonthlyReceiptModal"), { ssr: false });
+const CustomDateRangeModal = dynamic(() => import("@/components/CustomDateRangeModal"), { ssr: false });
+const CategoryDonutChart = dynamic(() => import("@/components/analytics/CategoryDonutChart"), {
+  ssr: false,
+  loading: () => <div className="bg-card p-6 rounded-[2.5rem] h-[420px] animate-pulse border border-border/40" />,
+});
+const CashflowBarChart = dynamic(() => import("@/components/analytics/CashflowBarChart"), {
+  ssr: false,
+  loading: () => <div className="bg-card p-6 rounded-[2.5rem] h-[320px] animate-pulse border border-border/40" />,
+});
+const VelocityLineChart = dynamic(() => import("@/components/analytics/VelocityLineChart"), {
+  ssr: false,
+  loading: () => <div className="bg-card p-6 rounded-[2.5rem] h-[320px] animate-pulse border border-border/40" />,
+});
+const CompareTabSection = dynamic(() => import("@/components/analytics/CompareTabSection"), { ssr: false });
+const HistoricReceiptsModal = dynamic(() => import("@/components/analytics/HistoricReceiptsModal"), { ssr: false });
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"
+  "July", "August", "September", "October", "November", "December",
 ];
-
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function AnalyticsPage() {
-  const { accentColor, transactions, accountObjects, exchangeRates, currency, formatCurrency } = useAppData();
+  const { accentColor, exchangeRates, currency, formatCurrency } = useAuthPrefs();
+  const { transactions } = useLedger();
+  const { accountObjects } = useAccounts();
 
   const accountCurrencyMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -788,7 +687,7 @@ export default function AnalyticsPage() {
   }, [activeTab, parsedTransactions, comparePreset, comparePeriodAStart, comparePeriodAEnd, comparePeriodBStart, comparePeriodBEnd]);
 
   return (
-    <div className="p-3.5 sm:p-6 animate-in fade-in duration-500 space-y-3.5 sm:space-y-6 pb-24 relative min-h-screen overflow-x-hidden">
+    <div className="p-3.5 sm:p-6 animate-in fade-in duration-500 space-y-3.5 sm:space-y-6 pb-6 md:pb-8 relative min-h-[100dvh] overflow-x-hidden">
       {/* ─── Header & Top Tab Switcher ────────────────────────────────────── */}
       <div className="flex items-center justify-between pt-1 sm:pt-2">
         <div>
@@ -946,7 +845,7 @@ export default function AnalyticsPage() {
                   <ArrowDownRight className="w-3.5 h-3.5" />
                 </div>
               </div>
-              <p className="text-base sm:text-lg font-black text-rose-500 tracking-tight leading-none">
+              <p className="text-base sm:text-lg font-black text-rose-500 tracking-tight leading-none tabular-nums">
                 {formatCurrency(kpis.totalExpenses)}
               </p>
               <div className="flex items-center justify-between pt-1 text-[10px] font-semibold text-muted-foreground">
@@ -977,7 +876,7 @@ export default function AnalyticsPage() {
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </div>
               </div>
-              <p className="text-base sm:text-lg font-black text-emerald-500 tracking-tight leading-none">
+              <p className="text-base sm:text-lg font-black text-emerald-500 tracking-tight leading-none tabular-nums">
                 {formatCurrency(kpis.totalIncome)}
               </p>
               <div className="flex items-center justify-between pt-1 text-[10px] font-semibold text-muted-foreground">
@@ -1005,7 +904,7 @@ export default function AnalyticsPage() {
                 </div>
               </div>
               <p
-                className={`text-base sm:text-lg font-black tracking-tight leading-none ${kpis.netSavings >= 0 ? "text-emerald-500" : "text-rose-500"
+                className={`text-base sm:text-lg font-black tracking-tight leading-none tabular-nums ${kpis.netSavings >= 0 ? "text-emerald-500" : "text-rose-500"
                   }`}
               >
                 {kpis.netSavings < 0 && "-"}
@@ -1029,7 +928,7 @@ export default function AnalyticsPage() {
                   <Clock className="w-3.5 h-3.5" />
                 </div>
               </div>
-              <p className="text-base sm:text-lg font-black text-foreground tracking-tight leading-none">
+              <p className="text-base sm:text-lg font-black text-foreground tracking-tight leading-none tabular-nums">
                 {formatCurrency(kpis.dailyAvgSpend)}
                 <span className="text-xs font-semibold text-muted-foreground">/day</span>
               </p>
@@ -1096,211 +995,31 @@ export default function AnalyticsPage() {
             </div>
           )}
 
-          <MonthlyReceiptModal
-            isOpen={showReceipt}
-            onClose={() => setShowReceipt(false)}
-            target={receiptTarget}
-          />
+          {showReceipt && (
+            <MonthlyReceiptModal
+              isOpen={showReceipt}
+              onClose={() => setShowReceipt(false)}
+              target={receiptTarget}
+            />
+          )}
 
           {/* ─── EXPENSE & INCOME BREAKDOWN (DONUT + DEEP DIVE) ─────────────── */}
-          <div className="bg-card p-3.5 sm:p-6 rounded-2xl sm:rounded-[2.5rem] shadow-heavy border border-border/40 space-y-3.5 sm:space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-black text-foreground text-base sm:text-lg">Category Breakdown</h3>
-                <p className="text-[11px] sm:text-xs font-semibold text-muted-foreground">Distribution &amp; shares</p>
-              </div>
-
-              {/* Expense vs Income toggle */}
-              <div className="bg-muted p-1 rounded-xl flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBreakdownType("expense");
-                    NativeHaptics.lightTick();
-                  }}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${breakdownType === "expense"
-                      ? "bg-rose-500 text-white shadow-sm font-black"
-                      : "text-muted-foreground hover:text-foreground"
-                    }`}
-                >
-                  Expense
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBreakdownType("income");
-                    NativeHaptics.lightTick();
-                  }}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${breakdownType === "income"
-                      ? "bg-emerald-500 text-white shadow-sm font-black"
-                      : "text-muted-foreground hover:text-foreground"
-                    }`}
-                >
-                  Income
-                </button>
-              </div>
-            </div>
-
-            {/* Donut Chart */}
-            <div className="relative h-[280px] w-full flex items-center justify-center">
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-                  Total {breakdownType === "expense" ? "Spent" : "Earned"}
-                </span>
-                <span className="font-black text-2xl text-foreground mt-0.5">
-                  {formatCurrency(totalBreakdownAmount)}
-                </span>
-              </div>
-
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart margin={{ top: 10, right: 10, bottom: 10, left: 10 }}>
-                  <Pie
-                    data={breakdownData}
-                    innerRadius={78}
-                    outerRadius={108}
-                    paddingAngle={3}
-                    dataKey="value"
-                    stroke="none"
-                  >
-                    {breakdownData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip content={<PieTooltip />} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-
-            {/* Interactive Category List with Click-to-Expand Deep Dive */}
-            <div className="space-y-2.5 pt-2 border-t border-border/40">
-              <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-muted-foreground px-1">
-                <span>Category</span>
-                <span>Share &amp; Total</span>
-              </div>
-
-              {breakdownData.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8 px-4 text-center rounded-2xl bg-muted/20 border border-dashed border-border/60">
-                  <div className="w-10 h-10 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground/60 mb-2.5">
-                    <Receipt className="w-5 h-5" />
-                  </div>
-                  <p className="text-xs font-bold text-foreground mb-1">
-                    No {breakdownType} records in this period
-                  </p>
-                  <p className="text-[11px] text-muted-foreground max-w-xs mb-3">
-                    {periodOffset !== 0 || timeFilter === "CUSTOM"
-                      ? "You are viewing a past or custom time range with no transactions."
-                      : `Log your first ${breakdownType} to see category distributions here.`}
-                  </p>
-                  {(periodOffset !== 0 || timeFilter === "CUSTOM") && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPeriodOffset(0);
-                        if (timeFilter === "CUSTOM") setTimeFilter("MONTH");
-                        NativeHaptics.lightTick();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-colors"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Jump to Current Period
-                    </button>
-                  )}
-                </div>
-              ) : (
-                breakdownData.map((cat) => {
-                  const isExpanded = expandedCategory === cat.name;
-                  return (
-                    <div
-                      key={cat.name}
-                      className="rounded-2xl bg-muted/30 border border-border/30 overflow-hidden transition-all"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExpandedCategory(isExpanded ? null : cat.name);
-                          NativeHaptics.lightTick();
-                        }}
-                        className="w-full p-3.5 text-left space-y-2 hover:bg-muted/50 transition-colors"
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className="w-3.5 h-3.5 rounded-full shrink-0 shadow-sm"
-                              style={{ backgroundColor: cat.color }}
-                            />
-                            <span className="text-xs font-bold text-foreground truncate">
-                              {cat.name}
-                            </span>
-                            <span className="text-[10px] text-muted-foreground font-semibold">
-                              ({cat.count} tx)
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="text-right">
-                              <span className="text-xs font-black text-foreground">
-                                {formatCurrency(cat.value)}
-                              </span>
-                              <span className="text-[11px] font-bold text-muted-foreground ml-1.5">
-                                ({cat.percentage.toFixed(1)}%)
-                              </span>
-                            </div>
-                            {isExpanded ? (
-                              <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Progress Bar */}
-                        <div className="w-full h-1.5 rounded-full bg-muted/60 overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-500"
-                            style={{
-                              width: `${cat.percentage}%`,
-                              backgroundColor: cat.color,
-                            }}
-                          />
-                        </div>
-                      </button>
-
-                      {/* Expanded Category Transactions Deep Dive */}
-                      {isExpanded && (
-                        <div className="px-3.5 pb-3.5 pt-1 space-y-2 border-t border-border/20 bg-muted/20 text-xs animate-in fade-in duration-150">
-                          <div className="flex items-center justify-between text-[10px] text-muted-foreground font-bold">
-                            <span>Average: {formatCurrency(cat.avg)}</span>
-                            <span>Top Transactions:</span>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            {cat.topTxs.map((tx) => (
-                              <div
-                                key={tx.id}
-                                className="flex items-center justify-between bg-card p-2 rounded-xl border border-border/30"
-                              >
-                                <div className="min-w-0 pr-2">
-                                  <p className="font-bold text-foreground text-xs truncate">
-                                    {tx.note || tx.category}
-                                  </p>
-                                  <p className="text-[9px] text-muted-foreground">
-                                    {new Date(tx.date).toLocaleDateString()} • {tx.account}
-                                  </p>
-                                </div>
-                                <span className="font-black text-foreground shrink-0 text-xs">
-                                  {formatCurrency(Number(tx.amount))}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
+          <CategoryDonutChart
+            breakdownType={breakdownType}
+            setBreakdownType={setBreakdownType}
+            totalBreakdownAmount={totalBreakdownAmount}
+            breakdownData={breakdownData}
+            expandedCategory={expandedCategory}
+            setExpandedCategory={setExpandedCategory}
+            periodOffset={periodOffset}
+            timeFilter={timeFilter}
+            onJumpToCurrent={() => {
+              setPeriodOffset(0);
+              if (timeFilter === "CUSTOM") setTimeFilter("MONTH");
+              NativeHaptics.lightTick();
+            }}
+            formatCurrency={formatCurrency}
+          />
 
           {/* ─── TOP MERCHANTS LEADERBOARD ─────────────────────────────────── */}
           {topMerchants.length > 0 && (
@@ -1416,461 +1135,92 @@ export default function AnalyticsPage() {
           )}
 
           {/* ─── CASH FLOW TRENDS (Stacked Bar Chart) ──────────────────────── */}
-          {stackedCashFlow.data.length > 0 && (
-            <div className="bg-card p-6 rounded-[2.5rem] shadow-soft border border-border/40 space-y-4">
-              <div>
-                <h3 className="font-black text-foreground text-base">Cash Flow Trends</h3>
-                <p className="text-[11px] font-semibold text-muted-foreground">Expenses over time</p>
-              </div>
-
-              <div className="w-full overflow-x-auto pb-2 hide-scrollbar">
-                <div
-                  className="h-[240px]"
-                  style={{ minWidth: `${Math.max(100, stackedCashFlow.data.length * 50)}px` }}
-                >
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={stackedCashFlow.data}
-                      margin={{ top: 10, right: 10, left: -20, bottom: 20 }}
-                    >
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        vertical={false}
-                        stroke="var(--border)"
-                        opacity={0.4}
-                      />
-                      <XAxis
-                        dataKey="name"
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fontSize: 10, fill: "var(--muted-foreground)", fontWeight: 600 }}
-                      />
-                      <YAxis
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fontSize: 10, fill: "var(--muted-foreground)", fontWeight: 600 }}
-                      />
-                      <Tooltip
-                        content={<BarTooltip />}
-                        cursor={{ fill: "var(--muted)", opacity: 0.2 }}
-                      />
-                      {stackedCashFlow.categories.map((cat, i) => (
-                        <Bar
-                          key={cat}
-                          dataKey={cat}
-                          stackId="a"
-                          fill={stackedCashFlow.colors[i % stackedCashFlow.colors.length]}
-                          radius={
-                            i === stackedCashFlow.categories.length - 1
-                              ? [4, 4, 0, 0]
-                              : [0, 0, 0, 0]
-                          }
-                          maxBarSize={22}
-                        />
-                      ))}
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-          )}
+          <CashflowBarChart
+            data={stackedCashFlow.data}
+            categories={stackedCashFlow.categories}
+            colors={stackedCashFlow.colors}
+          />
 
           {/* ─── VELOCITY PROJECTION CHART (Current Month Only) ────────────── */}
           {timeFilter === "MONTH" && periodOffset === 0 && velocityData.totalSoFar > 0 && (
-            <div className="bg-card p-6 rounded-[2.5rem] shadow-soft border border-border/40 space-y-4">
-              <div>
-                <h3 className="font-bold text-foreground">Spending Velocity</h3>
-                <p className="text-xs text-muted-foreground font-medium mt-1">
-                  At your current pace of{" "}
-                  <span className="font-bold" style={{ color: accentColor }}>
-                    {currency} {velocityData.dailyAvg.toFixed(2)}/day
-                  </span>
-                  , you are projected to spend:
-                </p>
-                <p className="text-2xl font-black mt-2" style={{ color: accentColor }}>
-                  {formatCurrency(velocityData.projectedTotal)}
-                </p>
-                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mt-0.5">
-                  end-of-month projection
-                </p>
-                <p className="text-[10px] font-medium text-muted-foreground/80 mt-2 leading-snug">
-                  {velocityFilterExplainer()}
-                </p>
-              </div>
-
-              <div className="h-[200px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={velocityData.data}
-                    margin={{ top: 5, right: 10, left: -20, bottom: 0 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke="var(--border)"
-                      opacity={0.4}
-                    />
-                    <XAxis
-                      dataKey="day"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fontSize: 10, fill: "var(--muted-foreground)", fontWeight: 600 }}
-                      interval={4}
-                    />
-                    <YAxis
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fontSize: 10, fill: "var(--muted-foreground)", fontWeight: 600 }}
-                    />
-                    <Tooltip content={<VelocityTooltip />} />
-                    <Line
-                      type="monotone"
-                      dataKey="actual"
-                      stroke={accentColor}
-                      strokeWidth={2.5}
-                      dot={false}
-                      activeDot={{ r: 5, fill: accentColor }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="projected"
-                      stroke={accentColor}
-                      strokeWidth={2}
-                      strokeDasharray="6 4"
-                      strokeOpacity={0.4}
-                      dot={false}
-                      activeDot={{ r: 4, fill: accentColor, strokeOpacity: 0.4 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-
-              <div className="flex items-center gap-4 pt-1">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-0.5 rounded-full" style={{ backgroundColor: accentColor }} />
-                  <span className="text-[10px] font-bold text-muted-foreground">Actual</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div
-                    className="w-6 h-0.5 rounded-full opacity-40"
-                    style={{ backgroundColor: accentColor, borderTop: "2px dashed" }}
-                  />
-                  <span className="text-[10px] font-bold text-muted-foreground">Projected</span>
-                </div>
-              </div>
-            </div>
+            <VelocityLineChart
+              currency={currency}
+              accentColor={accentColor}
+              dailyAvg={velocityData.dailyAvg}
+              projectedTotal={velocityData.projectedTotal}
+              data={velocityData.data}
+              formatCurrency={formatCurrency}
+            />
           )}
         </>
       ) : (
         /* ─── COMPARE TAB VIEW ─────────────────────────────────────────────── */
-        <div className="space-y-6 animate-in fade-in duration-300">
-          <div className="bg-card p-4 rounded-3xl border border-border/40 shadow-soft space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-foreground text-sm">Compare Timeframes</h3>
-              <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20">
-                Variance Analysis
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: "MONTH", label: "Month vs Month" },
-                  { id: "QUARTER", label: "Quarter vs Quarter" },
-                  { id: "CUSTOM", label: "Custom Range" },
-                ] as const
-              ).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    setComparePreset(preset.id);
-                    NativeHaptics.lightTick();
-                  }}
-                  className={`py-2 px-2 rounded-2xl text-xs font-bold transition-all text-center border active:scale-95 ${comparePreset === preset.id
-                      ? "bg-rose-500 text-white border-rose-500 shadow-md font-black"
-                      : "bg-muted/40 border-border/50 text-muted-foreground hover:text-foreground"
-                    }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {comparePreset === "CUSTOM" && (
-            <div className="bg-card p-4 rounded-3xl border border-border/40 shadow-soft space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsCompareAModalOpen(true)}
-                  className="p-3.5 rounded-2xl bg-muted/30 border border-border/40 text-left hover:border-primary transition-colors"
-                >
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-                    Period A
-                  </span>
-                  <span className="text-xs font-black text-foreground mt-0.5 block">
-                    {comparisonData.labelA}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsCompareBModalOpen(true)}
-                  className="p-3.5 rounded-2xl bg-muted/30 border border-border/40 text-left hover:border-primary transition-colors"
-                >
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-                    Period B
-                  </span>
-                  <span className="text-xs font-black text-foreground mt-0.5 block">
-                    {comparisonData.labelB}
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* High-Level Comparison Summary */}
-          <div className="bg-card p-6 rounded-[2.5rem] border border-border/40 shadow-heavy space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                Spend Comparison
-              </span>
-              <span
-                className={`text-xs font-black px-3 py-1 rounded-full ${comparisonData.netDiff > 0
-                    ? "bg-rose-500/10 text-rose-500 border border-rose-500/20"
-                    : comparisonData.netDiff < 0
-                      ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-                      : "bg-muted text-muted-foreground"
-                  }`}
-              >
-                {comparisonData.netDiff > 0
-                  ? `+${formatCurrency(comparisonData.netDiff)} (+${comparisonData.pctChange.toFixed(1)}%) 📈`
-                  : comparisonData.netDiff < 0
-                    ? `-${formatCurrency(Math.abs(comparisonData.netDiff))} (${comparisonData.pctChange.toFixed(1)}%) 📉`
-                    : "0.0%"}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-2xl bg-muted/30 border border-border/40">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-                  {comparisonData.labelA}
-                </span>
-                <p className="text-lg font-black text-foreground mt-0.5">
-                  {formatCurrency(comparisonData.totalA)}
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-muted/30 border border-border/40">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-                  {comparisonData.labelB}
-                </span>
-                <p className="text-lg font-black text-foreground mt-0.5">
-                  {formatCurrency(comparisonData.totalB)}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Category Variance Table */}
-          <div className="bg-card p-6 rounded-[2.5rem] border border-border/40 shadow-soft space-y-4">
-            <h3 className="font-black text-foreground text-base">Category Variance</h3>
-            <div className="overflow-x-auto rounded-2xl border border-border/40 hide-scrollbar">
-              <table className="w-full text-xs">
-                <thead className="bg-muted/50 border-b border-border/40">
-                  <tr>
-                    <th className="text-left p-3 font-bold text-muted-foreground uppercase tracking-wider">
-                      Category
-                    </th>
-                    <th className="text-right p-3 font-bold text-muted-foreground uppercase tracking-wider">
-                      Period A
-                    </th>
-                    <th className="text-right p-3 font-bold text-muted-foreground uppercase tracking-wider">
-                      Period B
-                    </th>
-                    <th className="text-right p-3 font-bold text-muted-foreground uppercase tracking-wider">
-                      Variance
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/30">
-                  {comparisonData.categoryRows.map((row) => (
-                    <tr key={row.category} className="hover:bg-muted/20 transition-colors">
-                      <td className="p-3 font-bold text-foreground">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: getCategoryColor(row.category) }}
-                          />
-                          <span className="truncate max-w-[100px]">{row.category}</span>
-                        </div>
-                      </td>
-                      <td className="p-3 text-right font-medium text-muted-foreground">
-                        {formatCurrency(row.costA)}
-                      </td>
-                      <td className="p-3 text-right font-semibold text-foreground">
-                        {formatCurrency(row.costB)}
-                      </td>
-                      <td className="p-3 text-right font-black">
-                        <span
-                          className={
-                            row.delta > 0
-                              ? "text-rose-500"
-                              : row.delta < 0
-                                ? "text-emerald-500"
-                                : "text-muted-foreground"
-                          }
-                        >
-                          {row.delta > 0
-                            ? `+${formatCurrency(row.delta)}`
-                            : row.delta < 0
-                              ? `-${formatCurrency(Math.abs(row.delta))}`
-                              : formatCurrency(0)}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                  {comparisonData.categoryRows.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="text-center p-6 text-muted-foreground font-semibold">
-                        No data found for selected periods.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <CompareTabSection
+          comparePreset={comparePreset}
+          setComparePreset={setComparePreset}
+          comparisonData={comparisonData}
+          onOpenCompareAModal={() => setIsCompareAModalOpen(true)}
+          onOpenCompareBModal={() => setIsCompareBModalOpen(true)}
+          formatCurrency={formatCurrency}
+        />
       )}
 
       {/* Custom Date Range Modals */}
-      <CustomDateRangeModal
-        isOpen={isCustomModalOpen}
-        startDate={customStartDate}
-        endDate={customEndDate}
-        onClose={() => setIsCustomModalOpen(false)}
-        onApply={(start, end) => {
-          setCustomStartDate(start);
-          setCustomEndDate(end);
-          setIsCustomModalOpen(false);
-        }}
-      />
+      {isCustomModalOpen && (
+        <CustomDateRangeModal
+          isOpen={isCustomModalOpen}
+          startDate={customStartDate}
+          endDate={customEndDate}
+          onClose={() => setIsCustomModalOpen(false)}
+          onApply={(start, end) => {
+            setCustomStartDate(start);
+            setCustomEndDate(end);
+            setIsCustomModalOpen(false);
+          }}
+        />
+      )}
 
-      <CustomDateRangeModal
-        isOpen={isCompareAModalOpen}
-        startDate={comparePeriodAStart}
-        endDate={comparePeriodAEnd}
-        onClose={() => setIsCompareAModalOpen(false)}
-        onApply={(start, end) => {
-          setComparePeriodAStart(start);
-          setComparePeriodAEnd(end);
-          setIsCompareAModalOpen(false);
-        }}
-      />
+      {isCompareAModalOpen && (
+        <CustomDateRangeModal
+          isOpen={isCompareAModalOpen}
+          startDate={comparePeriodAStart}
+          endDate={comparePeriodAEnd}
+          onClose={() => setIsCompareAModalOpen(false)}
+          onApply={(start, end) => {
+            setComparePeriodAStart(start);
+            setComparePeriodAEnd(end);
+            setIsCompareAModalOpen(false);
+          }}
+        />
+      )}
 
-      <CustomDateRangeModal
-        isOpen={isCompareBModalOpen}
-        startDate={comparePeriodBStart}
-        endDate={comparePeriodBEnd}
-        onClose={() => setIsCompareBModalOpen(false)}
-        onApply={(start, end) => {
-          setComparePeriodBStart(start);
-          setComparePeriodBEnd(end);
-          setIsCompareBModalOpen(false);
-        }}
-      />
+      {isCompareBModalOpen && (
+        <CustomDateRangeModal
+          isOpen={isCompareBModalOpen}
+          startDate={comparePeriodBStart}
+          endDate={comparePeriodBEnd}
+          onClose={() => setIsCompareBModalOpen(false)}
+          onApply={(start, end) => {
+            setComparePeriodBStart(start);
+            setComparePeriodBEnd(end);
+            setIsCompareBModalOpen(false);
+          }}
+        />
+      )}
 
       {/* Historic Receipts Selection Modal */}
       <AnimatePresence>
         {isHistoricModalOpen && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsHistoricModalOpen(false)}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0, y: 10 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 10 }}
-              className="relative z-10 w-full max-w-sm bg-card border border-border/70 rounded-3xl shadow-heavy p-5 space-y-4 text-foreground overflow-hidden"
-            >
-              <div className="flex items-center justify-between border-b border-border/40 pb-3">
-                <div>
-                  <h3 className="font-black text-foreground text-base">Historic Receipts</h3>
-                  <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">
-                    Select a month to view or export receipt
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsHistoricModalOpen(false)}
-                  className="p-1.5 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="max-h-[320px] overflow-y-auto space-y-2 pr-1 hide-scrollbar">
-                {availableHistoricMonths.map((item) => {
-                  const now = new Date();
-                  const label = `${MONTH_NAMES[item.month]} ${item.year}`;
-                  const isCurrent =
-                    item.year === now.getFullYear() && item.month === now.getMonth();
-
-                  return (
-                    <button
-                      key={`${item.year}-${item.month}`}
-                      type="button"
-                      onClick={() => {
-                        setIsHistoricModalOpen(false);
-                        setReceiptTarget({ year: item.year, month: item.month });
-                        setShowReceipt(true);
-                        NativeHaptics.lightTick();
-                      }}
-                      className="w-full p-3 rounded-2xl bg-muted/40 hover:bg-muted/80 border border-border/40 flex items-center justify-between transition-colors text-left group active:scale-95"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold text-xs">
-                          <Receipt className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                            {label}
-                            {isCurrent && (
-                              <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                                Current
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground font-medium mt-0.5">
-                            {item.count > 0 ? `${item.count} expenses logged` : "No expenses"}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-xs font-black text-foreground">
-                          {formatCurrency(item.total)}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsHistoricModalOpen(false)}
-                className="w-full py-2.5 rounded-2xl bg-muted hover:bg-muted/80 text-foreground font-bold text-xs transition-colors"
-              >
-                Close
-              </button>
-            </motion.div>
-          </div>
+          <HistoricReceiptsModal
+            availableHistoricMonths={availableHistoricMonths}
+            onSelectMonth={(year, month) => {
+              setIsHistoricModalOpen(false);
+              setReceiptTarget({ year, month });
+              setShowReceipt(true);
+            }}
+            onClose={() => setIsHistoricModalOpen(false)}
+            formatCurrency={formatCurrency}
+          />
         )}
       </AnimatePresence>
     </div>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { Database, X } from "lucide-react";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 import type { Transaction, Subscription, Goal } from "@/lib/types";
 
 type RawTab = "Tx" | "Subs/Goals";
@@ -39,6 +40,8 @@ export function RawDataModal({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<RawTab>("Tx");
+
+  useBackButtonDismiss(true, onClose);
 
   const txDisplayed = transactions.slice(0, TX_DISPLAY_CAP);
   const truncated = transactions.length > TX_DISPLAY_CAP;

@@ -78,9 +78,23 @@ export function useUserPreferences(session: Session | null) {
   const [enableTimeBasedGreeting, setEnableTimeBasedGreetingRaw] = useState(true);
   const [enableFridayThe13th, setEnableFridayThe13thRaw] = useState(false);
 
+  // ─── Fast-select pins ───────────────────────────────────────────────────
+  const [pinnedAccounts, setPinnedAccountsRaw] = useState<string[]>([]);
+  const [pinnedCategories, setPinnedCategoriesRaw] = useState<string[]>([]);
+
+  // ─── Apple Liquid Glass theme toggle (default ON) ───────────────────────
+  const [isLiquidGlassEnabled, setIsLiquidGlassEnabledRaw] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return localStorage.getItem("liquid_glass_enabled") !== "false";
+    } catch {
+      return true;
+    }
+  });
+
   // ─── Setters that dual-write local state + Supabase user_metadata ───────
 
-  type Metadata = Record<string, string | number | boolean>;
+  type Metadata = Record<string, string | number | boolean | string[]>;
 
   /** Internal helper — safely persists to Supabase user_metadata without throwing offline. */
   const persist = useCallback(
@@ -242,6 +256,46 @@ export function useUserPreferences(session: Session | null) {
     [persist]
   );
 
+  const togglePinAccount = useCallback(
+    async (name: string) => {
+      const next = pinnedAccounts.includes(name)
+        ? pinnedAccounts.filter((item) => item !== name)
+        : [...pinnedAccounts, name];
+      setPinnedAccountsRaw(next);
+      try {
+        localStorage.setItem(getScopedKey("pinned_accounts"), JSON.stringify(next));
+      } catch {}
+      await persist({ pinned_accounts: next });
+    },
+    [pinnedAccounts, getScopedKey, persist]
+  );
+
+  const togglePinCategory = useCallback(
+    async (name: string) => {
+      const next = pinnedCategories.includes(name)
+        ? pinnedCategories.filter((item) => item !== name)
+        : [...pinnedCategories, name];
+      setPinnedCategoriesRaw(next);
+      try {
+        localStorage.setItem(getScopedKey("pinned_categories"), JSON.stringify(next));
+      } catch {}
+      await persist({ pinned_categories: next });
+    },
+    [pinnedCategories, getScopedKey, persist]
+  );
+
+  const toggleLiquidGlass = useCallback(
+    async (val: boolean) => {
+      setIsLiquidGlassEnabledRaw(val);
+      try {
+        localStorage.setItem("liquid_glass_enabled", val ? "true" : "false");
+        document.documentElement.classList.toggle("theme-liquid-glass", val);
+      } catch {}
+      await persist({ liquid_glass_enabled: val });
+    },
+    [persist]
+  );
+
   /**
    * Hydrate all preferences from a logged-in user's user_metadata blob.
    * Call this once after sign-in / session restore.
@@ -319,6 +373,42 @@ export function useUserPreferences(session: Session | null) {
         meta.enable_time_based_greeting === false ? false : true
       );
       setEnableFridayThe13thRaw(meta.enable_friday_the_13th === true);
+
+      const parsePinList = (metaVal: unknown, storageBase: string): string[] => {
+        if (Array.isArray(metaVal)) {
+          return metaVal.filter((v): v is string => typeof v === "string");
+        }
+        try {
+          const raw =
+            localStorage.getItem(getScopedKey(storageBase, explicitUserId)) ??
+            localStorage.getItem(storageBase);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              return parsed.filter((v): v is string => typeof v === "string");
+            }
+          }
+        } catch {}
+        return [];
+      };
+
+      setPinnedAccountsRaw(parsePinList(meta.pinned_accounts, "pinned_accounts"));
+      setPinnedCategoriesRaw(parsePinList(meta.pinned_categories, "pinned_categories"));
+
+      let nextLiquidGlass = true;
+      if (typeof meta.liquid_glass_enabled === "boolean") {
+        nextLiquidGlass = meta.liquid_glass_enabled;
+      } else {
+        try {
+          const saved = localStorage.getItem("liquid_glass_enabled");
+          if (saved === "false") nextLiquidGlass = false;
+        } catch {}
+      }
+      setIsLiquidGlassEnabledRaw(nextLiquidGlass);
+      try {
+        localStorage.setItem("liquid_glass_enabled", nextLiquidGlass ? "true" : "false");
+        document.documentElement.classList.toggle("theme-liquid-glass", nextLiquidGlass);
+      } catch {}
     },
     [getScopedKey]
   );
@@ -333,6 +423,8 @@ export function useUserPreferences(session: Session | null) {
       localStorage.removeItem("pref_currency");
       localStorage.removeItem("pref_accent_color");
       localStorage.removeItem("shared_pools_enabled");
+      localStorage.removeItem(getScopedKey("pinned_accounts"));
+      localStorage.removeItem(getScopedKey("pinned_categories"));
     } catch {}
     setIncludeSavingsRaw(true);
     setEnableFoodBudgetRaw(false);
@@ -346,7 +438,14 @@ export function useUserPreferences(session: Session | null) {
     setIsSharedPoolsEnabledRaw(true);
     setEnableTimeBasedGreetingRaw(true);
     setEnableFridayThe13thRaw(false);
-  }, []);
+    setPinnedAccountsRaw([]);
+    setPinnedCategoriesRaw([]);
+    setIsLiquidGlassEnabledRaw(true);
+    try {
+      localStorage.removeItem("liquid_glass_enabled");
+      document.documentElement.classList.add("theme-liquid-glass");
+    } catch {}
+  }, [getScopedKey]);
 
   return {
     // Profile
@@ -384,6 +483,14 @@ export function useUserPreferences(session: Session | null) {
     toggleTimeBasedGreeting,
     enableFridayThe13th,
     toggleFridayThe13th,
+    // Fast-select pins
+    pinnedAccounts,
+    togglePinAccount,
+    pinnedCategories,
+    togglePinCategory,
+    // Appearance: Liquid Glass theme
+    isLiquidGlassEnabled,
+    toggleLiquidGlass,
     // Lifecycle
     hydrateFromMetadata,
     resetPreferences,

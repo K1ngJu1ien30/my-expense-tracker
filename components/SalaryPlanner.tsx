@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { Trash2, Plus, MonitorPlay, FileText, Zap, Repeat, Check, Edit2, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useAppData } from "@/lib/context";
+import { useAccounts, useAuthPrefs, useLedger, useSharedPoolsContext, useUIActions } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import type { Subscription } from "@/lib/types";
 import { calculateAvailableCash } from "@/lib/balance";
@@ -20,8 +20,12 @@ export default function SalaryPlanner() {
     subscriptions, addSubscription, updateSubscription, deleteSubscription,
     fixedBills, addFixedBill, updateFixedBill, deleteFixedBill,
     utilities, addUtility, updateUtility, deleteUtility,
-    confirmAction, accentColor, transactions, accounts, accountObjects, sharedPools, includeSavings, currency, formatCurrency, triggerToast, exchangeRates
-  } = useAppData();
+    transactions,
+  } = useLedger();
+  const { accounts, accountObjects } = useAccounts();
+  const { sharedPools } = useSharedPoolsContext();
+  const { accentColor, includeSavings, currency, formatCurrency, exchangeRates } = useAuthPrefs();
+  const { confirmAction, triggerToast } = useUIActions();
 
   // Current Month for Paid/Pending tracking (YYYY-MM)
   const now = new Date();
@@ -569,7 +573,7 @@ export default function SalaryPlanner() {
                     <CustomSelect
                       value={String(editBillingDay)}
                       onChange={setEditBillingDay}
-                      options={Array.from({ length: 28 }, (_, i) => ({
+                      options={Array.from({ length: 31 }, (_, i) => ({
                         value: String(i + 1),
                         label: `Day ${i + 1}`,
                       }))}

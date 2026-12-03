@@ -4,10 +4,11 @@ import { useRef, useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Share2, Loader2 } from "lucide-react";
 import MonthlyReceipt from "./MonthlyReceipt";
-import { useAppData } from "@/lib/context";
+import { useAuthPrefs, useLedger, useUIActions } from "@/lib/context";
 import { deriveReceiptPayload, type ReceiptMonth } from "@/lib/receiptData";
 import { shareReceipt } from "@/lib/receiptShare";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 
 /**
  * Full-screen viewer for a monthly receipt. Renders the receipt inside a
@@ -27,9 +28,13 @@ export default function MonthlyReceiptModal({
   onClose: () => void;
   target?: ReceiptMonth;
 }) {
-  const { transactions, userName, formatCurrency, triggerToast, accentColor } = useAppData();
+  const { transactions } = useLedger();
+  const { userName, formatCurrency, accentColor } = useAuthPrefs();
+  const { triggerToast } = useUIActions();
   const receiptRef = useRef<HTMLDivElement>(null);
   const [sharing, setSharing] = useState(false);
+
+  useBackButtonDismiss(isOpen, onClose);
 
   // Default target = previous month (the one that just ended).
   const targetYear = target?.year;
@@ -98,7 +103,7 @@ export default function MonthlyReceiptModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby="receipt-modal-title"
-            className="relative z-10 max-h-[90vh] w-full max-w-sm flex flex-col"
+            className="relative z-10 max-h-[90dvh] w-full max-w-sm flex flex-col"
           >
             {/* Close button floats above the receipt */}
             <div className="flex justify-between items-center px-4 pb-3">

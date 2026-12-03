@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import type { Account, FinanceChargeType } from "@/lib/types";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { BACKDROP_TRANSITION, SHEET_VARIANTS } from "@/lib/motion";
 import { cn, formatLocalDate } from "@/lib/utils";
 
 export type CreditCardFinanceChargeModalProps = {
@@ -79,6 +81,8 @@ export default function CreditCardFinanceChargeModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  useBackButtonDismiss(isOpen, onClose);
+
   // Keyboard accessibility: dismiss modal on Escape key
   useEffect(() => {
     if (!isOpen) return;
@@ -141,18 +145,23 @@ export default function CreditCardFinanceChargeModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cc-finance-charge-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[120] flex items-end md:items-center justify-center p-0 md:p-4"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90dvh]"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={BACKDROP_TRANSITION}
+        onClick={onClose}
+        aria-hidden="true"
+        className="absolute inset-0 bg-black/50"
+      />
+      <motion.div
+        variants={SHEET_VARIANTS}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className="relative z-10 bg-card glass-modal w-full max-w-lg rounded-t-[2rem] md:rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90dvh] will-change-transform"
       >
         {/* Header */}
         <div className="p-6 border-b border-border/50 flex items-center justify-between bg-muted/20">

@@ -44,3 +44,7 @@ next-env.d.ts
 # Native Mobile Folders
 android/
 ios/
+
+# Build & Release Artifacts
+*.apk
+release-artifacts/

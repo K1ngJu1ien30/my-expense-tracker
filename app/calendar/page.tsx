@@ -4,10 +4,11 @@ import { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, ArrowLeft, X } from "lucide-react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { useAppData } from "@/lib/context";
+import { useAccounts, useAuthPrefs, useLedger } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import { convertCurrencySafe } from "@/lib/balance";
 import { isPersonalExpense } from "@/lib/sharedPools";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 import { getHeatmapTileStyle } from "@/lib/heatmap";
 import type { Transaction } from "@/lib/types";
 
@@ -36,7 +37,9 @@ function formatDateKey(year: number, monthIndex: number, day: number): string {
 }
 
 export default function CalendarPage() {
-  const { transactions, accountObjects, currency, exchangeRates, accentColor, formatCurrency } = useAppData();
+  const { accentColor, formatCurrency, currency, exchangeRates } = useAuthPrefs();
+  const { transactions } = useLedger();
+  const { accountObjects } = useAccounts();
   const activeAccent = accentColor || "#3b82f6";
 
   const accountCurrencyMap = useMemo(() => {
@@ -56,6 +59,7 @@ export default function CalendarPage() {
 
   // Selected day state for bottom drawer breakdown
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  useBackButtonDismiss(Boolean(selectedDayKey), () => setSelectedDayKey(null));
 
   // ─── Daily Aggregation Map (integer cents, base-currency safe) ──────────
   const dailyExpensesMap = useMemo(() => {
@@ -157,7 +161,7 @@ export default function CalendarPage() {
   const selectedDayData = selectedDayKey ? dailyExpensesMap.get(selectedDayKey) : null;
 
   return (
-    <div className="p-6 space-y-6 pb-32 animate-in fade-in duration-500 min-h-[100dvh] max-w-4xl mx-auto">
+    <div className="p-6 space-y-6 pb-6 md:pb-8 animate-in fade-in duration-500 min-h-[100dvh] max-w-4xl mx-auto">
       {/* Top Bar Navigation */}
       <div className="flex items-center justify-between pt-2">
         <Link
@@ -402,7 +406,7 @@ export default function CalendarPage() {
                 </div>
 
                 <div>
-                  <p className="text-sm font-black text-foreground">{formatCurrency(mTotal)}</p>
+                  <p className="text-sm font-black text-foreground tabular-nums">{formatCurrency(mTotal)}</p>
                   <p className="text-[10px] text-muted-foreground font-medium">
                     {activeDaysCount} day{activeDaysCount !== 1 ? "s" : ""} active
                   </p>
@@ -433,7 +437,7 @@ export default function CalendarPage() {
       {/* ─── DAY BREAKDOWN BOTTOM DRAWER ────────────────────────────────── */}
       <AnimatePresence>
         {selectedDayKey && (
-          <div className="fixed inset-0 z-[200] flex items-end justify-center pb-6">
+          <div className="fixed inset-0 z-[200] flex items-end md:items-center justify-center md:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -447,7 +451,7 @@ export default function CalendarPage() {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 50, opacity: 0 }}
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
-              className="relative w-full max-w-md mx-4 bg-card rounded-[2rem] border border-border/50 shadow-heavy p-5 space-y-4 max-h-[70vh] flex flex-col"
+              className="relative w-full md:max-w-md bg-card rounded-t-[2rem] md:rounded-[2rem] border border-border/50 shadow-heavy p-5 pb-[calc(1.25rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 space-y-4 max-h-[75dvh] flex flex-col"
             >
               <div className="flex items-center justify-between border-b border-border/40 pb-3">
                 <div>
@@ -489,7 +493,7 @@ export default function CalendarPage() {
                           {tx.account} {tx.note && `· ${tx.note}`}
                         </p>
                       </div>
-                      <span className="text-sm font-black text-rose-500">
+                      <span className="text-sm font-black text-rose-500 tabular-nums">
                         -{formatCurrency(tx.amount, txCur)}
                       </span>
                     </div>
@@ -499,7 +503,7 @@ export default function CalendarPage() {
 
               <div className="pt-3 border-t border-border/40 flex items-center justify-between">
                 <span className="text-xs font-bold text-muted-foreground">Total Expenses</span>
-                <span className="text-base font-black text-red-400">
+                <span className="text-base font-black text-red-400 tabular-nums">
                   {formatCurrency(selectedDayData?.total || 0)}
                 </span>
               </div>

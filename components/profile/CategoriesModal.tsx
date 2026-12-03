@@ -1,10 +1,64 @@
 "use client";
 
 import { useState } from "react";
-import { motion, Reorder } from "framer-motion";
+import { createPortal } from "react-dom";
+import { motion, Reorder, useDragControls } from "framer-motion";
 import { X, GripVertical, Trash2, Plus } from "lucide-react";
 import { getCategoryColor, cn } from "@/lib/utils";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { BACKDROP_TRANSITION, DIALOG_VARIANTS } from "@/lib/motion";
+
+function DraggableCategoryRow({
+  cat,
+  onDelete,
+}: {
+  cat: string;
+  onDelete: (cat: string) => void;
+}) {
+  const dragControls = useDragControls();
+
+  return (
+    <Reorder.Item
+      value={cat}
+      dragListener={false}
+      dragControls={dragControls}
+      className="flex justify-between items-center bg-card glass-surface shadow-sm py-2 px-2.5 rounded-xl border border-border/80 touch-pan-y"
+    >
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <button
+          type="button"
+          aria-label={`Drag to reorder ${cat}`}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            NativeHaptics.lightTick();
+            dragControls.start(e);
+          }}
+          style={{ touchAction: "none" }}
+          className="w-9 h-9 -ml-1 flex items-center justify-center shrink-0 rounded-lg cursor-grab active:cursor-grabbing touch-none text-muted-foreground/60 hover:text-foreground hover:bg-muted/60 transition-colors"
+        >
+          <GripVertical className="w-4 h-4" aria-hidden="true" />
+        </button>
+        <span
+          className="w-2.5 h-2.5 rounded-full shrink-0"
+          style={{ backgroundColor: getCategoryColor(cat) }}
+        />
+        <span className="font-medium text-sm text-foreground truncate">{cat}</span>
+      </div>
+      <button
+        type="button"
+        aria-label={`Delete category ${cat}`}
+        onClick={() => {
+          NativeHaptics.lightTick();
+          onDelete(cat);
+        }}
+        className="text-muted-foreground hover:text-red-500 transition-colors p-1.5 shrink-0"
+      >
+        <Trash2 className="w-4 h-4" aria-hidden="true" />
+      </button>
+    </Reorder.Item>
+  );
+}
 
 /**
  * Drag-to-reorder category manager. State for "new category input" is local
@@ -30,6 +84,8 @@ export function CategoriesModal({
   const [newCat, setNewCat] = useState("");
   const [catError, setCatError] = useState<string | null>(null);
 
+  useBackButtonDismiss(true, onClose);
+
   const submit = () => {
     setCatError(null);
     const trimmed = newCat.trim();
@@ -54,26 +110,28 @@ export function CategoriesModal({
     setNewCat("");
   };
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+  const modalContent = (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 md:p-6">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        transition={BACKDROP_TRANSITION}
         onClick={onClose}
         aria-hidden="true"
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/50"
       />
       <motion.div
-        initial={{ y: 20, opacity: 0, scale: 0.95 }}
-        animate={{ y: 0, opacity: 1, scale: 1 }}
-        exit={{ y: 20, opacity: 0, scale: 0.95 }}
+        variants={DIALOG_VARIANTS}
+        initial="initial"
+        animate="animate"
+        exit="exit"
         role="dialog"
         aria-modal="true"
         aria-labelledby="categories-title"
-        className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col max-h-[85vh]"
+        className="bg-card glass-modal w-[calc(100%-24px)] max-w-md md:w-full md:max-w-lg mx-auto rounded-3xl border border-border/50 shadow-heavy z-10 overflow-hidden flex flex-col max-h-[85dvh] will-change-transform"
       >
-        <div className="p-5 border-b border-border/40 flex justify-between items-center bg-muted/20">
+        <div className="px-4 py-3.5 border-b border-border/40 flex justify-between items-center bg-muted/20">
           <h3 id="categories-title" className="font-bold text-foreground">Manage Categories</h3>
           <button
             type="button"
@@ -85,35 +143,14 @@ export function CategoriesModal({
           </button>
         </div>
 
-        <p className="px-5 pt-4 text-xs font-bold text-muted-foreground uppercase tracking-wider text-center">
-          Drag to reorder
+        <p className="px-4 pt-2.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider text-center">
+          Drag grip handle to reorder
         </p>
 
-        <div className="flex-1 overflow-y-auto p-4 hide-scrollbar">
-          <Reorder.Group axis="y" values={categories} onReorder={setCategories} className="space-y-2">
+        <div className="flex-1 overflow-y-auto px-3.5 py-2.5 hide-scrollbar touch-pan-y">
+          <Reorder.Group axis="y" values={categories} onReorder={setCategories} className="space-y-1.5">
             {categories.map((cat) => (
-              <Reorder.Item
-                key={cat}
-                value={cat}
-                className="flex justify-between items-center bg-card shadow-sm p-3 rounded-xl border border-border/80 cursor-grab active:cursor-grabbing"
-              >
-                <div className="flex items-center gap-3">
-                  <GripVertical className="w-4 h-4 text-muted-foreground/50" aria-hidden="true" />
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: getCategoryColor(cat) }} />
-                  <span className="font-medium text-sm text-foreground">{cat}</span>
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Delete category ${cat}`}
-                  onClick={() => {
-                    NativeHaptics.lightTick();
-                    deleteCategory(cat);
-                  }}
-                  className="text-muted-foreground hover:text-red-500 transition-colors p-1.5"
-                >
-                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </Reorder.Item>
+              <DraggableCategoryRow key={cat} cat={cat} onDelete={deleteCategory} />
             ))}
           </Reorder.Group>
           {categories.length === 0 && (
@@ -123,7 +160,7 @@ export function CategoriesModal({
           )}
         </div>
 
-        <div className="p-4 border-t border-border/40 bg-muted/20 space-y-2">
+        <div className="px-4 py-3 border-t border-border/40 bg-muted/20 space-y-2">
           <div className="flex gap-2">
             <input
               value={newCat}
@@ -162,4 +199,6 @@ export function CategoriesModal({
       </motion.div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : null;
 }

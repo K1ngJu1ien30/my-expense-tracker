@@ -3,14 +3,16 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from "react";
 import { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
-import { motion, AnimatePresence } from "framer-motion";
 import localforage from "localforage";
+import EasterEggOverlays from "@/components/EasterEggOverlays";
+import GlobalConfirmDialog from "@/components/GlobalConfirmDialog";
 import type {
   Goal,
   Subscription,
   Transaction,
   TransactionSaveResult,
   ToastType,
+  ConfirmState,
   PlannerItem,
   Asset,
   AssetLog,
@@ -51,6 +53,7 @@ export type {
   Transaction,
   TransactionSaveResult,
   ToastType,
+  ConfirmState,
   PlannerItem,
   Asset,
   AssetLog,
@@ -85,7 +88,6 @@ type AppContextType = {
   triggerToast: (msg: string) => void;
   transactions: Transaction[];
   addTransaction: (tx: Partial<Transaction>) => Promise<TransactionSaveResult>;
-  addTransactionsBatch: (txs: Partial<Transaction>[]) => Promise<{ succeeded: number; failedIndices: number[]; errors: string[] }>;
   updateTransaction: (id: string, patch: Partial<Transaction>) => Promise<{ success: boolean; error?: string }>;
   deleteTransaction: (id: string) => Promise<void>;
   editTransactionId: string | null;
@@ -191,6 +193,12 @@ type AppContextType = {
   toggleTimeBasedGreeting: (val: boolean) => Promise<void>;
   enableFridayThe13th: boolean;
   toggleFridayThe13th: (val: boolean) => Promise<void>;
+  pinnedAccounts: string[];
+  togglePinAccount: (name: string) => Promise<void>;
+  pinnedCategories: string[];
+  togglePinCategory: (name: string) => Promise<void>;
+  isLiquidGlassEnabled: boolean;
+  toggleLiquidGlass: (val: boolean) => Promise<void>;
   showCreditCardPaymentModal: boolean;
   setShowCreditCardPaymentModal: (val: boolean) => void;
   activePaymentCardId: string | null;
@@ -312,6 +320,184 @@ type VolatileUIKeys =
 
 export type AppDataContextType = Omit<AppContextType, VolatileUIKeys>;
 
+// ─── Domain Context Types ───────────────────────────────────────────────────
+export type AuthPrefsContextType = Pick<
+  AppContextType,
+  | "session"
+  | "authLoading"
+  | "userName"
+  | "setUserName"
+  | "currency"
+  | "setCurrency"
+  | "formatCurrency"
+  | "exchangeRates"
+  | "accentColor"
+  | "setAccentColor"
+  | "includeSavings"
+  | "toggleIncludeSavings"
+  | "enableFoodBudget"
+  | "toggleFoodBudget"
+  | "enableSalaryPlanner"
+  | "toggleSalaryPlanner"
+  | "foodDailyLimit"
+  | "setFoodDailyLimit"
+  | "foodMonthlyLimit"
+  | "setFoodMonthlyLimit"
+  | "isPinEnabled"
+  | "togglePin"
+  | "isBiometricEnabled"
+  | "toggleBiometric"
+  | "isVaultEnabled"
+  | "toggleVault"
+  | "isClaimsEnabled"
+  | "toggleClaims"
+  | "isSharedPoolsEnabled"
+  | "toggleSharedPools"
+  | "enableTimeBasedGreeting"
+  | "toggleTimeBasedGreeting"
+  | "enableFridayThe13th"
+  | "toggleFridayThe13th"
+  | "pinnedAccounts"
+  | "togglePinAccount"
+  | "pinnedCategories"
+  | "togglePinCategory"
+  | "isLiquidGlassEnabled"
+  | "toggleLiquidGlass"
+  | "isGodMode"
+  | "derryActive"
+  | "triggerDerry"
+>;
+
+export type UIActionsContextType = Pick<
+  AppContextType,
+  | "triggerToast"
+  | "confirmAction"
+  | "setEditTransactionId"
+  | "setActiveAssetId"
+  | "setShowTransactionModal"
+  | "setShowCreditCardPaymentModal"
+  | "openCreditCardPayment"
+  | "closeCreditCardPayment"
+> & {
+  closeConfirm: () => void;
+};
+
+export type UIStatusContextType = Pick<
+  AppContextType,
+  | "toast"
+  | "editTransactionId"
+  | "activeAssetId"
+  | "showTransactionModal"
+  | "showCreditCardPaymentModal"
+  | "activePaymentCardId"
+  | "paymentPrefill"
+  | "whaleAlert"
+  | "sharkUndo"
+  | "penguinAlert"
+  | "dragonAlert"
+  | "phoenixAlert"
+> & {
+  confirmState: ConfirmState;
+};
+
+export type SyncStatusContextType = Pick<
+  AppContextType,
+  "isOffline" | "isSyncing" | "refreshAllData"
+>;
+
+export type AccountsContextType = Pick<
+  AppContextType,
+  | "accounts"
+  | "accountObjects"
+  | "setAccounts"
+  | "reorderAccounts"
+  | "addAccount"
+  | "addCreditCardAccount"
+  | "updateAccount"
+  | "updateCreditCardDetails"
+  | "renameAccount"
+  | "deleteAccount"
+  | "toggleArchiveAccount"
+  | "categories"
+  | "setCategories"
+  | "addCategory"
+  | "deleteCategory"
+>;
+
+export type LedgerContextType = Pick<
+  AppContextType,
+  | "transactions"
+  | "addTransaction"
+  | "updateTransaction"
+  | "deleteTransaction"
+  | "subscriptions"
+  | "addSubscription"
+  | "updateSubscription"
+  | "deleteSubscription"
+  | "fixedBills"
+  | "addFixedBill"
+  | "updateFixedBill"
+  | "deleteFixedBill"
+  | "utilities"
+  | "addUtility"
+  | "updateUtility"
+  | "deleteUtility"
+>;
+
+export type PlanningVaultContextType = Pick<
+  AppContextType,
+  | "goals"
+  | "addGoal"
+  | "updateGoal"
+  | "deleteGoal"
+  | "plannerItems"
+  | "addPlannerItem"
+  | "deletePlannerItem"
+  | "assets"
+  | "addAsset"
+  | "updateAsset"
+  | "deleteAsset"
+>;
+
+export type CreditCardsContextType = Pick<
+  AppContextType,
+  | "statements"
+  | "creditCardPayments"
+  | "creditCardAllocations"
+  | "addCreditCardStatement"
+  | "recordCreditCardPayment"
+  | "rewardsConfigs"
+  | "cashbackRecords"
+  | "saveRewardsConfig"
+  | "recordConfirmedCashback"
+>;
+
+export type SharedPoolsContextType = Pick<
+  AppContextType,
+  | "sharedPools"
+  | "sharedPoolMembers"
+  | "sharedPoolCycles"
+  | "createSharedPool"
+  | "recordPoolMemberPayment"
+  | "recordPoolSelfPrefund"
+  | "logSharedPoolCycle"
+  | "undoLastSharedPoolCycle"
+  | "updateSharedPoolCost"
+  | "updateSharedPoolSettings"
+  | "deleteSharedPool"
+  | "refreshSharedPoolsData"
+>;
+
+export const AuthPrefsContext = createContext<AuthPrefsContextType | null>(null);
+export const UIActionsContext = createContext<UIActionsContextType | null>(null);
+export const UIStatusContext = createContext<UIStatusContextType | null>(null);
+export const SyncStatusContext = createContext<SyncStatusContextType | null>(null);
+export const AccountsContext = createContext<AccountsContextType | null>(null);
+export const LedgerContext = createContext<LedgerContextType | null>(null);
+export const PlanningVaultContext = createContext<PlanningVaultContextType | null>(null);
+export const CreditCardsContext = createContext<CreditCardsContextType | null>(null);
+export const SharedPoolsContext = createContext<SharedPoolsContextType | null>(null);
+
 export const AppContext = createContext<AppContextType | null>(null);
 export const AppDataContext = createContext<AppDataContextType | null>(null);
 
@@ -338,6 +524,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isSharedPoolsEnabled, toggleSharedPools,
     enableTimeBasedGreeting, toggleTimeBasedGreeting,
     enableFridayThe13th, toggleFridayThe13th,
+    pinnedAccounts, togglePinAccount,
+    pinnedCategories, togglePinCategory,
+    isLiquidGlassEnabled, toggleLiquidGlass,
   } = prefs;
 
   // ─── Remaining non-preference state ─────────────────────────────────────
@@ -553,7 +742,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     utilities,
     setUtilities,
     addTransaction,
-    addTransactionsBatch,
     updateTransaction,
     deleteTransaction,
     restoreDeletedTransaction,
@@ -1013,100 +1201,300 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   //     goals/planner owned by usePlanningState; assets/trades owned by
   //     useModulesData — see provider hook calls above) ---
 
-  // Stable data + action context: excludes volatile UI flags (toast, modal
-  // visibility, syncing pill, Easter-egg overlays) so heavy consumers like
-  // Dashboard, History, and Analytics skip re-rendering on UI churn.
-  const dataContextValue = useMemo<AppDataContextType>(
+  // ─── Domain-Scoped Memoised Context Values ──────────────────────────────
+  const authPrefsValue = useMemo<AuthPrefsContextType>(
     () => ({
+      session,
+      authLoading,
       userName, setUserName,
       currency, setCurrency, formatCurrency, exchangeRates,
-      categories, setCategories, addCategory, deleteCategory,
-      includeSavings, toggleIncludeSavings,
-      triggerToast,
-      subscriptions: visibleSubscriptions,
-      addSubscription, updateSubscription, deleteSubscription,
-      fixedBills: visibleFixedBills,
-      addFixedBill, updateFixedBill, deleteFixedBill,
-      utilities: visibleUtilities,
-      addUtility, updateUtility, deleteUtility,
-      transactions: visibleTransactions,
-      addTransaction, addTransactionsBatch, updateTransaction, deleteTransaction,
-      setEditTransactionId,
-      goals: visibleGoals,
-      addGoal, updateGoal, deleteGoal,
-      accounts, accountObjects, setAccounts, reorderAccounts, addAccount, addCreditCardAccount, updateAccount, updateCreditCardDetails, renameAccount, deleteAccount, toggleArchiveAccount,
       accentColor, setAccentColor,
-      session, authLoading,
-      confirmAction,
+      includeSavings, toggleIncludeSavings,
       enableFoodBudget, toggleFoodBudget,
       enableSalaryPlanner, toggleSalaryPlanner,
       foodDailyLimit, setFoodDailyLimit,
       foodMonthlyLimit, setFoodMonthlyLimit,
-      plannerItems, addPlannerItem, deletePlannerItem,
       isPinEnabled, togglePin,
       isBiometricEnabled, toggleBiometric,
-      assets, addAsset, updateAsset, deleteAsset,
       isVaultEnabled, toggleVault,
       isClaimsEnabled, toggleClaims,
       isSharedPoolsEnabled, toggleSharedPools,
       enableTimeBasedGreeting, toggleTimeBasedGreeting,
       enableFridayThe13th, toggleFridayThe13th,
-      setActiveAssetId,
-      setShowTransactionModal,
-      setShowCreditCardPaymentModal,
-      openCreditCardPayment, closeCreditCardPayment,
-      statements, creditCardPayments, creditCardAllocations,
-      addCreditCardStatement, recordCreditCardPayment,
-      rewardsConfigs, cashbackRecords,
-      saveRewardsConfig, recordConfirmedCashback,
-      sharedPools, sharedPoolMembers, sharedPoolCycles,
-      createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
-      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost, updateSharedPoolSettings,
-      deleteSharedPool, refreshSharedPoolsData, refreshAllData,
+      pinnedAccounts, togglePinAccount,
+      pinnedCategories, togglePinCategory,
+      isLiquidGlassEnabled, toggleLiquidGlass,
       isGodMode, derryActive, triggerDerry,
     }),
     [
+      session, authLoading,
       userName, setUserName,
       currency, setCurrency, formatCurrency, exchangeRates,
-      categories, setCategories, addCategory, deleteCategory,
-      includeSavings, toggleIncludeSavings,
-      triggerToast,
-      visibleSubscriptions, addSubscription, updateSubscription, deleteSubscription,
-      visibleFixedBills, addFixedBill, updateFixedBill, deleteFixedBill,
-      visibleUtilities, addUtility, updateUtility, deleteUtility,
-      visibleTransactions, addTransaction, addTransactionsBatch, updateTransaction, deleteTransaction,
-      setEditTransactionId,
-      visibleGoals, addGoal, updateGoal, deleteGoal,
-      accounts, accountObjects, setAccounts, reorderAccounts, addAccount, addCreditCardAccount, updateAccount, updateCreditCardDetails, renameAccount, deleteAccount, toggleArchiveAccount,
       accentColor, setAccentColor,
-      session, authLoading,
-      confirmAction,
+      includeSavings, toggleIncludeSavings,
       enableFoodBudget, toggleFoodBudget,
       enableSalaryPlanner, toggleSalaryPlanner,
       foodDailyLimit, setFoodDailyLimit,
       foodMonthlyLimit, setFoodMonthlyLimit,
-      plannerItems, addPlannerItem, deletePlannerItem,
       isPinEnabled, togglePin,
       isBiometricEnabled, toggleBiometric,
-      assets, addAsset, updateAsset, deleteAsset,
       isVaultEnabled, toggleVault,
       isClaimsEnabled, toggleClaims,
       isSharedPoolsEnabled, toggleSharedPools,
       enableTimeBasedGreeting, toggleTimeBasedGreeting,
       enableFridayThe13th, toggleFridayThe13th,
+      pinnedAccounts, togglePinAccount,
+      pinnedCategories, togglePinCategory,
+      isLiquidGlassEnabled, toggleLiquidGlass,
+      isGodMode, derryActive, triggerDerry,
+    ]
+  );
+
+  const uiActionsValue = useMemo<UIActionsContextType>(
+    () => ({
+      triggerToast,
+      confirmAction,
+      closeConfirm,
+      setEditTransactionId,
       setActiveAssetId,
       setShowTransactionModal,
       setShowCreditCardPaymentModal,
-      openCreditCardPayment, closeCreditCardPayment,
-      statements, creditCardPayments, creditCardAllocations,
-      addCreditCardStatement, recordCreditCardPayment,
-      rewardsConfigs, cashbackRecords,
-      saveRewardsConfig, recordConfirmedCashback,
-      sharedPools, sharedPoolMembers, sharedPoolCycles,
-      createSharedPool, recordPoolMemberPayment, recordPoolSelfPrefund,
-      logSharedPoolCycle, undoLastSharedPoolCycle, updateSharedPoolCost, updateSharedPoolSettings,
-      deleteSharedPool, refreshSharedPoolsData, refreshAllData,
-      isGodMode, derryActive, triggerDerry,
+      openCreditCardPayment,
+      closeCreditCardPayment,
+    }),
+    [
+      triggerToast,
+      confirmAction,
+      closeConfirm,
+      setEditTransactionId,
+      setActiveAssetId,
+      setShowTransactionModal,
+      setShowCreditCardPaymentModal,
+      openCreditCardPayment,
+      closeCreditCardPayment,
+    ]
+  );
+
+  const uiStatusValue = useMemo<UIStatusContextType>(
+    () => ({
+      toast,
+      confirmState,
+      editTransactionId,
+      activeAssetId,
+      showTransactionModal,
+      showCreditCardPaymentModal,
+      activePaymentCardId,
+      paymentPrefill,
+      whaleAlert,
+      sharkUndo,
+      penguinAlert,
+      dragonAlert,
+      phoenixAlert,
+    }),
+    [
+      toast,
+      confirmState,
+      editTransactionId,
+      activeAssetId,
+      showTransactionModal,
+      showCreditCardPaymentModal,
+      activePaymentCardId,
+      paymentPrefill,
+      whaleAlert,
+      sharkUndo,
+      penguinAlert,
+      dragonAlert,
+      phoenixAlert,
+    ]
+  );
+
+  const syncStatusValue = useMemo<SyncStatusContextType>(
+    () => ({ isOffline, isSyncing, refreshAllData }),
+    [isOffline, isSyncing, refreshAllData]
+  );
+
+  const accountsValue = useMemo<AccountsContextType>(
+    () => ({
+      accounts,
+      accountObjects,
+      setAccounts,
+      reorderAccounts,
+      addAccount,
+      addCreditCardAccount,
+      updateAccount,
+      updateCreditCardDetails,
+      renameAccount,
+      deleteAccount,
+      toggleArchiveAccount,
+      categories,
+      setCategories,
+      addCategory,
+      deleteCategory,
+    }),
+    [
+      accounts,
+      accountObjects,
+      setAccounts,
+      reorderAccounts,
+      addAccount,
+      addCreditCardAccount,
+      updateAccount,
+      updateCreditCardDetails,
+      renameAccount,
+      deleteAccount,
+      toggleArchiveAccount,
+      categories,
+      setCategories,
+      addCategory,
+      deleteCategory,
+    ]
+  );
+
+  const ledgerValue = useMemo<LedgerContextType>(
+    () => ({
+      transactions: visibleTransactions,
+      addTransaction,
+      updateTransaction,
+      deleteTransaction,
+      subscriptions: visibleSubscriptions,
+      addSubscription,
+      updateSubscription,
+      deleteSubscription,
+      fixedBills: visibleFixedBills,
+      addFixedBill,
+      updateFixedBill,
+      deleteFixedBill,
+      utilities: visibleUtilities,
+      addUtility,
+      updateUtility,
+      deleteUtility,
+    }),
+    [
+      visibleTransactions,
+      addTransaction,
+      updateTransaction,
+      deleteTransaction,
+      visibleSubscriptions,
+      addSubscription,
+      updateSubscription,
+      deleteSubscription,
+      visibleFixedBills,
+      addFixedBill,
+      updateFixedBill,
+      deleteFixedBill,
+      visibleUtilities,
+      addUtility,
+      updateUtility,
+      deleteUtility,
+    ]
+  );
+
+  const planningVaultValue = useMemo<PlanningVaultContextType>(
+    () => ({
+      goals: visibleGoals,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      plannerItems,
+      addPlannerItem,
+      deletePlannerItem,
+      assets,
+      addAsset,
+      updateAsset,
+      deleteAsset,
+    }),
+    [
+      visibleGoals,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      plannerItems,
+      addPlannerItem,
+      deletePlannerItem,
+      assets,
+      addAsset,
+      updateAsset,
+      deleteAsset,
+    ]
+  );
+
+  const creditCardsValue = useMemo<CreditCardsContextType>(
+    () => ({
+      statements,
+      creditCardPayments,
+      creditCardAllocations,
+      addCreditCardStatement,
+      recordCreditCardPayment,
+      rewardsConfigs,
+      cashbackRecords,
+      saveRewardsConfig,
+      recordConfirmedCashback,
+    }),
+    [
+      statements,
+      creditCardPayments,
+      creditCardAllocations,
+      addCreditCardStatement,
+      recordCreditCardPayment,
+      rewardsConfigs,
+      cashbackRecords,
+      saveRewardsConfig,
+      recordConfirmedCashback,
+    ]
+  );
+
+  const sharedPoolsValue = useMemo<SharedPoolsContextType>(
+    () => ({
+      sharedPools,
+      sharedPoolMembers,
+      sharedPoolCycles,
+      createSharedPool,
+      recordPoolMemberPayment,
+      recordPoolSelfPrefund,
+      logSharedPoolCycle,
+      undoLastSharedPoolCycle,
+      updateSharedPoolCost,
+      updateSharedPoolSettings,
+      deleteSharedPool,
+      refreshSharedPoolsData,
+    }),
+    [
+      sharedPools,
+      sharedPoolMembers,
+      sharedPoolCycles,
+      createSharedPool,
+      recordPoolMemberPayment,
+      recordPoolSelfPrefund,
+      logSharedPoolCycle,
+      undoLastSharedPoolCycle,
+      updateSharedPoolCost,
+      updateSharedPoolSettings,
+      deleteSharedPool,
+      refreshSharedPoolsData,
+    ]
+  );
+
+  // Backward-compatible facade combining all non-volatile domain values.
+  const dataContextValue = useMemo<AppDataContextType>(
+    () => ({
+      ...authPrefsValue,
+      ...uiActionsValue,
+      ...accountsValue,
+      ...ledgerValue,
+      ...planningVaultValue,
+      ...creditCardsValue,
+      ...sharedPoolsValue,
+      refreshAllData,
+    }),
+    [
+      authPrefsValue,
+      uiActionsValue,
+      accountsValue,
+      ledgerValue,
+      planningVaultValue,
+      creditCardsValue,
+      sharedPoolsValue,
+      refreshAllData,
     ]
   );
 
@@ -1157,150 +1545,86 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AppDataContext.Provider value={dataContextValue}>
-      <AppContext.Provider value={contextValue}>
-        {children}
-
-        {/* Whale Alert Overlay */}
-        <AnimatePresence>
-          {whaleAlert && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              aria-hidden="true"
-              className="fixed inset-0 z-[500] flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-none"
-            >
-              <motion.div
-                initial={{ scale: 0.3, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 1.5, opacity: 0 }}
-                transition={{ type: "spring", damping: 12 }}
-                className="text-center"
-              >
-                <span className="text-[120px] block">🐋</span>
-                <p className="text-white font-black text-xl mt-2 tracking-wide">WHALE ALERT</p>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 🐧 Penguin Alert — late-night snack detector. Softer than whale
-          because it's a gentle callout, not a flex. */}
-        <AnimatePresence>
-          {penguinAlert && (
-            <motion.div
-              initial={{ opacity: 0, y: -30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -30 }}
-              transition={{ type: "spring", damping: 20 }}
-              aria-hidden="true"
-              className="fixed top-20 left-0 right-0 z-[500] flex justify-center pointer-events-none"
-            >
-              <div className="bg-card/95 backdrop-blur-xl border border-border/50 rounded-2xl px-5 py-3 shadow-heavy flex items-center gap-3">
-                <span className="text-3xl">🐧</span>
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-wider text-sky-500">
-                    Late-Night Snack
-                  </p>
-                  <p className="text-xs font-bold text-foreground">Detected. Sweet dreams.</p>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 🐉 Dragon Alert — fires when a savings goal is completed. Full
-          center-screen hero because reaching a goal is a big deal. */}
-        <AnimatePresence>
-          {dragonAlert && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              aria-hidden="true"
-              className="fixed inset-0 z-[500] flex items-center justify-center pointer-events-none"
-              style={{ background: "radial-gradient(ellipse at center, rgba(251,191,36,0.25) 0%, rgba(0,0,0,0.7) 70%)" }}
-            >
-              <motion.div
-                initial={{ scale: 0.3, rotate: -12, opacity: 0 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                exit={{ scale: 1.5, rotate: 8, opacity: 0 }}
-                transition={{ type: "spring", damping: 14 }}
-                className="text-center"
-              >
-                <span className="text-[140px] block drop-shadow-[0_0_30px_rgba(251,191,36,0.8)]">🐉</span>
-                <p className="text-amber-400 font-black text-2xl mt-2 tracking-[0.2em] drop-shadow-[0_0_12px_rgba(251,191,36,0.6)]">
-                  GOAL CONQUERED
-                </p>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 🔥 Phoenix Alert — decorative flourish when an item is restored via
-          shake-to-undo. Fades up and flies off to the top so the user sees
-          their transaction rising from the ashes. */}
-        <AnimatePresence>
-          {phoenixAlert && (
-            <motion.div
-              initial={{ opacity: 0, y: 40, scale: 0.6 }}
-              animate={{ opacity: 1, y: -120, scale: 1.1 }}
-              exit={{ opacity: 0, y: -180, scale: 1.3 }}
-              transition={{ duration: 1.8, ease: "easeOut" }}
-              aria-hidden="true"
-              className="fixed left-1/2 top-2/3 -translate-x-1/2 z-[500] pointer-events-none"
-            >
-              <span className="text-[100px] block drop-shadow-[0_0_20px_rgba(239,68,68,0.6)]">🔥</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Shark Undo Animation */}
-        <AnimatePresence>
-          {sharkUndo && (
-            <motion.div
-              initial={{ x: "-100%", opacity: 0 }}
-              animate={{ x: "120%", opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 1.2, ease: "easeInOut" }}
-              className="fixed top-1/2 -mt-16 left-0 z-[500] pointer-events-none"
-            >
-              <span className="text-[100px] block">🦈</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Global Security Confirmation Modal */}
-        <AnimatePresence>
-          {confirmState.isOpen && (
-            <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={closeConfirm} aria-hidden="true" className="absolute inset-0 bg-black/40 backdrop-blur-md" />
-              <motion.div initial={{ y: 20, opacity: 0, scale: 0.95 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 20, opacity: 0, scale: 0.95 }} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 space-y-4 border border-border/50">
-                <div>
-                  <h3 id="confirm-title" className="font-bold text-lg text-foreground leading-tight">{confirmState.title}</h3>
-                  <p id="confirm-message" className="text-sm text-muted-foreground font-medium mt-1.5">{confirmState.message}</p>
-                </div>
-
-                <div className="flex gap-3 pt-2">
-                  <button type="button" onClick={closeConfirm} className="flex-1 py-3 bg-muted rounded-xl font-bold text-sm text-foreground hover:bg-border transition-colors outline-none focus:ring-2 focus:ring-border">
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { confirmState.onConfirm(); closeConfirm(); }}
-                    className="flex-1 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold text-sm active:scale-95 transition-all outline-none focus:ring-2 focus:ring-red-500/50 shadow-sm"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-      </AppContext.Provider>
-    </AppDataContext.Provider>
+    <AuthPrefsContext.Provider value={authPrefsValue}>
+      <UIActionsContext.Provider value={uiActionsValue}>
+        <UIStatusContext.Provider value={uiStatusValue}>
+          <SyncStatusContext.Provider value={syncStatusValue}>
+            <AccountsContext.Provider value={accountsValue}>
+              <LedgerContext.Provider value={ledgerValue}>
+                <PlanningVaultContext.Provider value={planningVaultValue}>
+                  <CreditCardsContext.Provider value={creditCardsValue}>
+                    <SharedPoolsContext.Provider value={sharedPoolsValue}>
+                      <AppDataContext.Provider value={dataContextValue}>
+                        <AppContext.Provider value={contextValue}>
+                          {children}
+                          <EasterEggOverlays />
+                          <GlobalConfirmDialog />
+                        </AppContext.Provider>
+                      </AppDataContext.Provider>
+                    </SharedPoolsContext.Provider>
+                  </CreditCardsContext.Provider>
+                </PlanningVaultContext.Provider>
+              </LedgerContext.Provider>
+            </AccountsContext.Provider>
+          </SyncStatusContext.Provider>
+        </UIStatusContext.Provider>
+      </UIActionsContext.Provider>
+    </AuthPrefsContext.Provider>
   );
+}
+
+export function useAuthPrefs() {
+  const ctx = useContext(AuthPrefsContext);
+  if (!ctx) throw new Error("useAuthPrefs must be used within an AppProvider");
+  return ctx;
+}
+
+export function useUIActions() {
+  const ctx = useContext(UIActionsContext);
+  if (!ctx) throw new Error("useUIActions must be used within an AppProvider");
+  return ctx;
+}
+
+export function useUIStatus() {
+  const ctx = useContext(UIStatusContext);
+  if (!ctx) throw new Error("useUIStatus must be used within an AppProvider");
+  return ctx;
+}
+
+export function useSyncStatus() {
+  const ctx = useContext(SyncStatusContext);
+  if (!ctx) throw new Error("useSyncStatus must be used within an AppProvider");
+  return ctx;
+}
+
+export function useAccounts() {
+  const ctx = useContext(AccountsContext);
+  if (!ctx) throw new Error("useAccounts must be used within an AppProvider");
+  return ctx;
+}
+
+export function useLedger() {
+  const ctx = useContext(LedgerContext);
+  if (!ctx) throw new Error("useLedger must be used within an AppProvider");
+  return ctx;
+}
+
+export function usePlanningVault() {
+  const ctx = useContext(PlanningVaultContext);
+  if (!ctx) throw new Error("usePlanningVault must be used within an AppProvider");
+  return ctx;
+}
+
+export function useCreditCards() {
+  const ctx = useContext(CreditCardsContext);
+  if (!ctx) throw new Error("useCreditCards must be used within an AppProvider");
+  return ctx;
+}
+
+export function useSharedPoolsContext() {
+  const ctx = useContext(SharedPoolsContext);
+  if (!ctx) throw new Error("useSharedPoolsContext must be used within an AppProvider");
+  return ctx;
 }
 
 export function useAppContext() {

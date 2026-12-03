@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Download, X } from "lucide-react";
-import { useAppData } from "@/lib/context";
+import { useAuthPrefs } from "@/lib/context";
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -14,7 +14,7 @@ export default function InstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
-  const { accentColor = "#3b82f6" } = useAppData();
+  const { accentColor = "#3b82f6" } = useAuthPrefs();
 
   useEffect(() => {
     // Skip the entire PWA-install flow inside the Capacitor native shell —
@@ -93,7 +93,7 @@ export default function InstallPrompt() {
           exit={{ y: 100, opacity: 0 }}
           role="dialog"
           aria-labelledby="install-prompt-title"
-          className="fixed bottom-24 left-4 right-4 z-[9900] bg-background/90 backdrop-blur-2xl border border-border/80 shadow-heavy rounded-[2rem] p-4 flex items-center justify-between pointer-events-auto"
+          className="fixed bottom-[calc(5.75rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] left-4 right-4 max-w-md mx-auto z-[9900] bg-background/90 backdrop-blur-2xl border border-border/80 shadow-heavy rounded-[2rem] p-4 flex items-center justify-between pointer-events-auto"
         >
           <div className="flex items-center gap-4">
             <div style={{ backgroundColor: `${accentColor}1A`, color: accentColor }} className="w-12 h-12 rounded-2xl flex flex-col items-center justify-center font-bold shrink-0">

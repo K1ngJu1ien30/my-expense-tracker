@@ -1,4 +1,4 @@
-# Expense Tracker Pro — User Manual (v4.1.1)
+# Expense Tracker Pro — User Manual (v4.2.0)
 
 Welcome to **Expense Tracker Pro**. This user manual provides complete documentation of the application's interface, accounting principles, navigation workflows, and financial features.
 
@@ -16,7 +16,7 @@ Welcome to **Expense Tracker Pro**. This user manual provides complete documenta
 
 ## 1. Application Navigation Architecture
 
-The application interface is anchored by a persistent, touch-friendly bottom dock available across mobile and desktop views:
+The application interface is anchored by a floating frosted **Liquid Glass** bottom dock on mobile (which automatically hides when modals or the soft keyboard open) and a harmonized **Desktop Sidebar** (with `N` shortcut for quick capture) on desktop:
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -36,8 +36,7 @@ The application interface is anchored by a persistent, touch-friendly bottom doc
    - **Asset Vault (`/vault`)**: Physical gear registry, serial numbers, warranties, and maintenance logs.
    - **Claims & Splits (`/hub/claims`)**: Reimbursable company claims and shared split-bills.
    - **Shared Pools (`/hub/shared-pools`)**: Prepaid shared subscriptions (e.g., Spotify Family) with `Full Pre-Fund` or `Friends Reserve Only` modes, protected `Reserved` vs. `Free` cash tracking, exact cent split reconciliation, and 1-click card settlement.
-   - **Statement Import (`/hub/statement-import`)**: AI-powered parsing of PDF and image bank statements.
-5. **Profile (`/profile`)**: Account management, custom categories, biometric/PIN security, dark/AMOLED themes, AI Assistant setup (Google Gemini API key), and backup/reset tools.
+5. **Profile (`/profile`)**: Account management, custom categories, biometric/PIN security, Light/Dark/AMOLED and **Liquid Glass** theme toggles, AI Assistant setup (Google Gemini API key), and backup/reset tools.
 
 ---
 
@@ -55,12 +54,18 @@ When creating or editing an account in **Profile → Manage Accounts**, you desi
 - 📈 **Investment (`investment`)**: Brokerage, robo-advisor, or long-term investment accounts included in **Net Financial Position**.
 - 💳 **Credit Card (`credit_card`)**: Revolving credit cards treated strictly as financial liabilities.
 
-### Editing Account Name & Type (`Manage Accounts`)
+### Editing & Reordering Accounts and Categories (`Manage Accounts` / `Manage Categories`)
 
-To rename an account or update its classification in **Profile → Manage Accounts**:
-1. Tap the **pencil icon** next to the account row.
-2. Edit the account name and, for non-credit-card accounts, choose between **Bank**, **Savings**, **E-Wallet**, **Cash**, and **Investment** (note: active Shared Pool holding accounts cannot be switched to **Investment** while the pool is active).
+To rename, re-classify, or reorder items in **Profile → Manage Accounts** or **Profile → Manage Categories**:
+1. **Grip-Handle Reordering**: Grab and drag the **6-dot grip handle (`⋮⋮`)** on the left side of any row to reorder it. Swiping anywhere else on the row smoothly scrolls the list without accidentally shifting items.
+2. **Edit Name & Account Type**: Tap the **pencil icon** next to an account row to rename it and, for non-credit-card accounts, choose between **Bank**, **Savings**, **E-Wallet**, **Cash**, and **Investment** (note: active Shared Pool holding accounts cannot be switched to **Investment** while the pool is active).
 3. **Credit Card Type Lock**: Accounts created as **Credit Card (`credit_card`)** keep their type locked (`Credit Card · Type locked`) so issued statements, repayment allocations, and liability math remain intact.
+
+### Toggling the Apple Liquid Glass Theme (`Profile → Appearance`)
+
+1. Open **Profile → Appearance**.
+2. Toggle **Liquid Glass** ON (enabled by default) for frosted translucent chrome, subtle ambient light refraction, and satin-glass cards across Light, Dark, and AMOLED modes.
+3. Toggle **Liquid Glass** OFF anytime to return to crisp solid surfaces.
 
 ### Key Financial Terminology
 
@@ -83,25 +88,26 @@ To avoid ambiguity, the application uses standardized financial terminology thro
 
 ## 3. Practical Financial Workflows & Examples
 
-### A. Recording Daily Expenses and Income
+### A. Recording Daily Expenses and Income (Adaptive Quick-Select)
 
-1. Tap the center **`+`** button in the bottom dock.
-2. Select **Expense** or **Income**.
-3. Enter the amount (e.g. `24.50`). The app calculates with integer cents (`2450`) to eliminate floating-point rounding errors.
-4. Select the **Account** (e.g. *Maybank Current* or *GrabPay*).
-5. Choose a **Category** (e.g. *Food & Dining*). As you type a note, the on-device category predictor suggests likely categories cleanly after a brief pause without interrupting typing.
-6. Optional: Enter a note (e.g. `"Chicken rice and iced lemon tea"`). Your in-progress amount and note are draft-protected and will never be cleared by background cloud syncing or startup hydration.
-7. Tap **Save Transaction**. The entry is saved durably to your device first, closes the form instantaneously, updates your balances immediately, and syncs to Supabase in the background (or stays safely queued if you are offline).
+1. Tap the center **`+`** button in the floating bottom dock (or press **`N`** on desktop).
+2. Select **Expense** or **Income** and enter the amount (e.g. `24.50`). The app calculates with integer cents (`2450`) to eliminate floating-point rounding errors.
+3. Select the **Account** and **Category** using **Adaptive Quick-Select**:
+   - Items are automatically ranked by your recent usage (weighted toward the last 14–60 days) and display account-type icons or category color dots for instant scanning.
+   - If you have **6 or more** accounts or categories, your **Top 5** appear in a sleek quick row paired with an **`All (N)`** button that expands a compact 3-column grid and search filter.
+   - **Pinning Favorites**: Tap **`Pin`** in the selector header (or right-click a chip on desktop) to pin your go-to accounts or categories to the front of the list across devices.
+4. Optional: Type a **Sub-category / Note** (always visible directly in the form). As you type, the on-device category predictor suggests likely categories cleanly without interrupting typing.
+5. Optional: Tap **More** to adjust the transaction **Date** (via the floating calendar sheet), mark the expense as **Claimable**, or toggle **Skip Velocity**.
+6. Tap **Save Expense** / **Save Income**. The entry is saved durably to your device first, closes the form instantaneously, updates your balances immediately, and syncs to Supabase in the background (or stays safely queued if you are offline).
 
-### B. Account Transfers
+### B. Account Transfers (Quick-Swap)
 
 When moving money between your own accounts (e.g. withdrawing ATM cash from your bank):
 1. Tap the **`+`** button and select the **Transfer** tab.
 2. Enter the amount: `RM 200.00`.
-3. Select **From Account**: *Maybank Current*.
-4. Select **To Account**: *Cash Wallet*.
-5. Tap **Save Transfer**.
-6. **Result**: *Maybank Current* balance decreases by RM 200.00, and *Cash Wallet* increases by RM 200.00. Because this is an internal transfer, your total Available Cash and Net Financial Position remain unchanged, and the transfer is **not** counted as an expense in monthly analytics.
+3. Tap the **`From`** or **`To`** selector card to pick source and destination accounts from the smart-ranked picker, or tap the center **`⇄`** button to swap them in one tap.
+4. Optional: Add a note or adjust the date under **More**, then tap **Save Transfer**.
+5. **Result**: *Maybank Current* balance decreases by RM 200.00, and *Cash Wallet* increases by RM 200.00. Because this is an internal transfer, your total Available Cash and Net Financial Position remain unchanged, and the transfer is **not** counted as an expense in monthly analytics.
 
 ### C. The "Include Savings" Toggle in Action
 
@@ -302,7 +308,6 @@ Each month when the subscription renews:
 3. **1-Click Settlement**: Immediately after logging a cycle, tap **Settle `<Billing Account>`**:
    - If the billing account is a **credit card**, this opens the **Pay Credit Card** modal pre-filled with your Holding Account as the source, the billing card as the destination, and the exact cycle cost.
    - If the billing account is a **bank/e-wallet**, this prompts a 1-tap internal transfer from Holding Account → Billing Account.
-4. **Statement Import Deduplication**: If you later import your bank/card statement in **Hub → Statement Import**, the importer automatically detects charges already logged by a Shared Pool cycle and flags them as duplicates.
 
 ### F. Editing Pool Settings & Recurring Billing Day (`Edit Pool Settings`)
 

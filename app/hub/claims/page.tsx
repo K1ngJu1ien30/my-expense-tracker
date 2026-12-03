@@ -4,24 +4,16 @@ import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, Check, Clock, Receipt } from "lucide-react";
 import Link from "next/link";
-import { useAppData } from "@/lib/context";
+import { useAccounts, useAuthPrefs, useLedger, useUIActions } from "@/lib/context";
 import { convertCurrencySafe } from "@/lib/balance";
 
 type TabType = "pending" | "cleared";
 
 export default function ClaimsPage() {
-  const {
-    transactions,
-    accountObjects,
-    currency,
-    exchangeRates,
-    updateTransaction,
-    addTransaction,
-    accentColor,
-    formatCurrency,
-    triggerToast,
-    confirmAction,
-  } = useAppData();
+  const { currency, exchangeRates, accentColor, formatCurrency } = useAuthPrefs();
+  const { transactions, updateTransaction, addTransaction } = useLedger();
+  const { accountObjects } = useAccounts();
+  const { triggerToast, confirmAction } = useUIActions();
   const [activeTab, setActiveTab] = useState<TabType>("pending");
   const [clearingId, setClearingId] = useState<string | null>(null);
 
@@ -125,7 +117,7 @@ export default function ClaimsPage() {
   };
 
   return (
-    <div className="p-6 animate-in fade-in duration-500 space-y-6 pb-32">
+    <div className="p-6 animate-in fade-in duration-500 space-y-6 pb-6 md:pb-8">
       {/* Header */}
       <div className="flex items-center gap-3 pt-2">
         <Link href="/hub" className="p-2 bg-muted rounded-xl hover:bg-border transition-colors">
@@ -141,7 +133,7 @@ export default function ClaimsPage() {
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-card p-4 rounded-2xl shadow-soft border border-border/40">
           <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Total Pending</p>
-          <p className="text-lg font-black" style={{ color: accentColor }}>{formatCurrency(totalPending)}</p>
+          <p className="text-lg font-black tabular-nums" style={{ color: accentColor }}>{formatCurrency(totalPending)}</p>
         </div>
         <div className="bg-card p-4 rounded-2xl shadow-soft border border-border/40">
           <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Pending Count</p>
@@ -199,7 +191,7 @@ export default function ClaimsPage() {
                     {tx.note && <p className="text-xs text-muted-foreground font-medium mt-0.5">{tx.note}</p>}
                     <p className="text-[10px] text-muted-foreground font-medium mt-1">{formatDate(tx.date)}</p>
                   </div>
-                  <p className="font-black text-lg text-rose-500 shrink-0">
+                  <p className="font-black text-lg text-rose-500 tabular-nums shrink-0">
                     {formatCurrency(Number(tx.amount), resolveTxAccount(tx)?.currencyCode || currency)}
                   </p>
                 </div>

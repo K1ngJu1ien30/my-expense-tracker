@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -203,6 +204,8 @@ export const CustomDateRangeModal = React.memo(function CustomDateRangeModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
+  useBackButtonDismiss(isOpen, onClose);
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -210,7 +213,7 @@ export const CustomDateRangeModal = React.memo(function CustomDateRangeModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="date-range-modal-title"
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[200] flex items-end md:items-center justify-center md:p-4"
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -224,7 +227,7 @@ export const CustomDateRangeModal = React.memo(function CustomDateRangeModal({
             initial={{ scale: 0.95, opacity: 0, y: 10 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.95, opacity: 0, y: 10 }}
-            className="relative z-10 w-full max-w-sm bg-card border border-border/70 rounded-3xl shadow-heavy p-5 space-y-4 text-foreground overflow-hidden"
+            className="relative z-10 w-full md:max-w-sm bg-card border border-border/70 rounded-t-[2rem] md:rounded-3xl shadow-heavy p-5 pb-[calc(1.25rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-5 space-y-4 text-foreground overflow-hidden max-h-[90dvh] overflow-y-auto"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border/50 pb-3">

@@ -1,14 +1,14 @@
 # Expense Tracker Pro
 
-### Native Multi-Currency Financial Engine, Credit Card Hub & Shared Pools — v4.1.1
+### Native Multi-Currency Financial Engine, Credit Card Hub & Shared Pools — v4.2.0
 
-A production-grade, offline-first personal finance application built with Next.js and compiled to a native Android binary via Capacitor. Engineered with strict integer-cents precision, instant local-first startup, draft-protected transaction entry, double-entry accounting integrity separating cash assets from credit liabilities, prepaid shared subscription pools with reserve isolation, a streamlined credit-card lifecycle engine, resilient batched offline synchronization, keyset PostgreSQL pagination, and bank-grade Row Level Security.
+A production-grade, offline-first personal finance application built with Next.js and compiled to a native Android binary via Capacitor. Engineered with strict integer-cents precision, a toggleable Apple Liquid Glass UI, adaptive frequency/recency quick-select, instant local-first startup, draft-protected transaction entry, double-entry accounting integrity separating cash assets from credit liabilities, prepaid shared subscription pools with reserve isolation, a streamlined credit-card lifecycle engine, resilient batched offline synchronization, keyset PostgreSQL pagination, and bank-grade Row Level Security.
 
-> **Quality Baseline (v4.1.1):**
+> **Quality Baseline (v4.2.0):**
 > - TypeScript Strict: `npx tsc --noEmit` → 0 errors
 > - ESLint 9 Flat Config: `npm run lint` → 0 errors / 0 warnings
-> - Next.js Static Export: 17/17 pages statically prerendered to `out/`
-> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "4.1.1"`, `versionCode = 40002`, debug artifact `Tracker-v4.1.1-debug.apk`)
+> - Next.js Static Export: 16/16 pages statically prerendered to `out/`
+> - Android Native Compilation: Gradle 8.14.3 / SDK 36 (`versionName = "4.2.0"`, `versionCode = 40200`)
 
 ---
 
@@ -63,7 +63,7 @@ A production-grade, offline-first personal finance application built with Next.j
 1. **Instant Local-First Cold Boot (< 50ms hydration)**: On launch, `AppProvider` restores a tiny top-100 recent transaction slice (`tracker_tx_recent_<userId>`) alongside cached accounts, categories, and pending offline items from IndexedDB first, immediately unlocks UI interaction, streams full local history, and runs incremental delta sync in the background with a subtle non-blocking `Syncing…` indicator.
 2. **Durable Optimistic Local-First Mutations**: Saving, editing, or soft-deleting regular transactions persists durably to IndexedDB first (`offline_tx_queue` + write-through `lib/txCache.ts`) and updates React state immediately (~10–25ms modal close), while idempotent Supabase pushes run asynchronously with per-transaction serialization, seamless offline fallback on network drops, and automatic rollback on hard database rejections.
 3. **Split Local Persistence**: IndexedDB (`LocalForage`) isolates transactions (`tracker_tx_recent_<userId>` + `tracker_tx_cache_<userId>`) from smaller domain collections (`tracker_data_cache_<userId>`) and sync watermarks (`tracker_tx_watermark_<userId>`), while `localStorage` stores only a tiny `{ accounts, categories }` metadata slice (`tracker_meta_cache_<userId>`).
-4. **Volatile UI Context Isolation (`AppDataContext`)**: Data-heavy views consume `useAppData()`, insulating Dashboard, History, Analytics, and Hub modules from re-rendering when toasts appear/dismiss, modals toggle, or background sync status updates.
+4. **Domain-Scoped Context Isolation (`lib/context.tsx`)**: State is partitioned into 9 narrow domain providers (`AuthPrefs`, `UIActions`, `UIStatus`, `SyncStatus`, `Accounts`, `Ledger`, `PlanningVault`, `CreditCards`, `SharedPools`), insulating Dashboard, History, Analytics, and Hub modules from re-rendering when toasts appear/dismiss, modals toggle, or background sync ticks fire. Heavy modals and charts are lazy-loaded via `next/dynamic` (`ssr: false`) and organized into feature folders (`components/analytics/`, `components/credit-cards/`, `components/dashboard/`, `components/profile/accounts/`, `components/shared-pools/`, `components/transaction/`).
 5. **Durable Mutex-Locked Offline Queues & Batched Sync**:
    - `offline_tx_queue`: Unsynced transactions are queued locally under a serialized single-flight mutex (`withQueueLock`), synced in idempotent batches of 25 on reconnect (with per-item fallback isolating malformed records), and merged incrementally into local state and IndexedDB without re-downloading full history.
    - `offline_statement_queue`: Credit card statement creations that encounter network dropouts are captured in a dedicated offline queue and flushed automatically upon reconnection.
@@ -100,8 +100,8 @@ The application is structured around a 5-tab bottom navigation dock:
 - **Monthly Thermal Receipt**: Renders financial summaries as a vintage receipt ready for export as a high-resolution 9:16 PNG.
 - **Accountant CSV Export Wizard**: Filter by date range, account, and category to produce UTF-8 BOM CSV files for tax or audit review.
 
-### 3. Add Transaction (Center Floating Button)
-- **Single Tap**: Opens the modal to record an Expense, Income, or Transfer with integer-cent accuracy, custom date/time, category auto-suggest, note, and claimable split-bill flag.
+### 3. Add Transaction (Center Floating Button / Desktop `N` Shortcut)
+- **Single Tap**: Opens the fast-capture modal to record an Expense, Income, or Transfer with integer-cent accuracy, **Adaptive Fast-Select** (frequency/recency-ranked accounts & categories with **Pin** support, color dots, account-type icons, and instant search for 6+ items), compact `From ⇄ To` Transfer swap, always-visible note input with live `categoryPredictor` suggestions, portaled date picker, and compact 2-column Claimable/Velocity toggles.
 - **Long Press (450ms)**: Opens the **Quick Add** sheet featuring up to 4 top recurring spending templates derived from your last 30 days of activity for instant one-tap logging.
 
 ### 4. Hub (`/hub`)
@@ -112,14 +112,13 @@ Central workspace hosting specialized financial modules:
 - **Shared Pools (`/hub/shared-pools`)**: Toggleable via **Profile → Modules** (enabled by default); prepaid shared subscription pool manager supporting **Full Pre-Fund (Friends + Me)** and **Friends Reserve Only** modes, exact integer-cent split reconciliation, `Reserved` vs. `Free` cash isolation, 1-click monthly billing & card settlement, editable pool settings & recurring billing day, atomic cycle undo, and two-mode pool deletion (`Reverse All` vs. `Keep History`).
 - **Asset Vault (`/vault`)**: Physical equipment registry, serial numbers, warranty expirations, and maintenance logs.
 - **Claims & Splits (`/hub/claims`)**: Reimbursable company expenses and shared split-bills.
-- **Statement Import (`/hub/statement-import`)**: AI-assisted OCR parsing for bank statement PDFs and images, with automatic Shared Pool duplicate detection.
 
 ### 5. Profile (`/profile`)
-- **Manage Accounts**: Create, rename, safely re-classify non-credit-card account types (`bank`, `savings`, `ewallet`, `cash`, `investment` — with `credit_card` locked), archive, and safely delete accounts with dependency validation.
+- **Manage Accounts**: Create, rename, grip-handle reorder, safely re-classify non-credit-card account types (`bank`, `savings`, `ewallet`, `cash`, `investment` — with `credit_card` locked), archive, and safely delete accounts with dependency validation.
 - **Modules**: Toggle optional workspace modules (**Food Budget**, **Salary Planner**, **Asset Vault**, **Claims & Splits**, and **Shared Pools**).
-- **Categories**: Customize category names, colors, and icons.
+- **Categories**: Customize category names, colors, and grip-handle drag order.
 - **Security & Privacy**: Biometric authentication toggle, 4/6-digit PIN passcode, and app-switcher privacy blur.
-- **Appearance**: Light, Dark, and AMOLED Pitch Black themes with custom accent color picker.
+- **Appearance**: Light, Dark, AMOLED Pitch Black, and toggleable **Apple Liquid Glass** theme (frosted chrome, ambient light canvas, and translucent satin surfaces) with custom accent color picker.
 - **AI Assistant**: Input personal Google Gemini API key, select model (`gemini-2.0-flash-lite`), and set daily call limits.
 - **Data Management**: Export all data, reset local cache, or execute secure account deletion via RPC.
 
@@ -312,8 +311,8 @@ cd android
 
 # Gradle output APK location:
 # android/app/build/outputs/apk/debug/app-debug.apk
-# Release-named debug artifact (v4.1.1):
-# Tracker-v4.1.1-debug.apk
+# Release-named debug artifact (v4.2.0):
+# Tracker-v4.2.0-debug.apk
 ```
 
 ### Generating a Signed Release APK

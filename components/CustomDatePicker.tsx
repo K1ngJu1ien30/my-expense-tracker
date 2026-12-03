@@ -1,9 +1,12 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useId } from "react";
+import React, { useState, useRef, useEffect, useId, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from "lucide-react";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { BACKDROP_TRANSITION, DIALOG_VARIANTS } from "@/lib/motion";
 
 export interface CustomDatePickerProps {
   value: string; // YYYY-MM-DD format
@@ -29,6 +32,9 @@ export default function CustomDatePicker({
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const id = useId();
+  const handleClose = useCallback(() => setIsOpen(false), []);
+
+  useBackButtonDismiss(isOpen, handleClose);
 
   const [pickerDate, setPickerDate] = useState(() => {
     if (value) {
@@ -50,15 +56,9 @@ export default function CustomDatePicker({
     }
   }
 
-  // Click outside listener
+  // Escape key listener
   useEffect(() => {
     if (!isOpen) return;
-
-    function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    }
 
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -67,10 +67,8 @@ export default function CustomDatePicker({
       }
     }
 
-    document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen]);
@@ -207,16 +205,31 @@ export default function CustomDatePicker({
         </span>
       </button>
 
-      {/* Floating Popover Calendar Card */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
-            className="absolute top-full left-0 right-0 mt-2 z-[250] bg-card/95 backdrop-blur-2xl border border-border/70 rounded-3xl shadow-heavy p-4 space-y-3"
-          >
+      {/* Portaled Floating Calendar Sheet — immune to parent overflow/sticky footer clipping */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isOpen && (
+              <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-3 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:p-4">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={BACKDROP_TRANSITION}
+                  onClick={handleClose}
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-black/40"
+                />
+                <motion.div
+                  variants={DIALOG_VARIANTS}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Choose date"
+                  className="relative z-10 w-full max-w-sm bg-card glass-modal border border-border/70 rounded-3xl shadow-heavy p-4 space-y-3 will-change-transform"
+                >
             {/* Month & Year Navigation Header */}
             <div className="flex items-center justify-between px-1">
               <button
@@ -324,15 +337,18 @@ export default function CustomDatePicker({
 
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={handleClose}
                 className="text-[11px] font-bold text-muted-foreground hover:text-foreground px-2 py-1 rounded-lg transition-colors"
               >
                 Close
               </button>
             </div>
-          </motion.div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 }
