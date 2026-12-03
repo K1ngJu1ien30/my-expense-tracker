@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Fingerprint, Delete, ShieldCheck } from "lucide-react";
-import { useAppData } from "@/lib/context";
+import { useAuthPrefs } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import { getUserPinKey, LEGACY_PIN_KEY } from "@/lib/cacheKeys";
 
@@ -79,7 +79,7 @@ async function tryBiometric(): Promise<boolean> {
 }
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
-  const { isPinEnabled, isBiometricEnabled, session, authLoading } = useAppData();
+  const { isPinEnabled, isBiometricEnabled, session, authLoading } = useAuthPrefs();
   const userId = session?.user?.id ?? null;
   const [isLocked, setIsLocked] = useState(true);
   const [pinInput, setPinInput] = useState("");

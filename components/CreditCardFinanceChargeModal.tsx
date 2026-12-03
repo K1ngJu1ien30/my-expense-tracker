@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { Account, FinanceChargeType } from "@/lib/types";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 import { cn, formatLocalDate } from "@/lib/utils";
 
 export type CreditCardFinanceChargeModalProps = {
@@ -78,6 +79,8 @@ export default function CreditCardFinanceChargeModal({
   const [note, setNote] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useBackButtonDismiss(isOpen, onClose);
 
   // Keyboard accessibility: dismiss modal on Escape key
   useEffect(() => {
@@ -146,13 +149,13 @@ export default function CreditCardFinanceChargeModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[120] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="bg-card w-full max-w-lg rounded-t-[2rem] sm:rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90dvh]"
+        className="bg-card w-full max-w-lg rounded-t-[2rem] md:rounded-[2.5rem] border border-border/80 shadow-heavy overflow-hidden flex flex-col max-h-[90dvh]"
       >
         {/* Header */}
         <div className="p-6 border-b border-border/50 flex items-center justify-between bg-muted/20">

@@ -5,6 +5,7 @@ import { motion, Reorder } from "framer-motion";
 import { X, GripVertical, Trash2, Plus } from "lucide-react";
 import { getCategoryColor, cn } from "@/lib/utils";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 
 /**
  * Drag-to-reorder category manager. State for "new category input" is local
@@ -29,6 +30,8 @@ export function CategoriesModal({
 }) {
   const [newCat, setNewCat] = useState("");
   const [catError, setCatError] = useState<string | null>(null);
+
+  useBackButtonDismiss(true, onClose);
 
   const submit = () => {
     setCatError(null);
@@ -55,7 +58,7 @@ export function CategoriesModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center md:p-4">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -71,7 +74,7 @@ export function CategoriesModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="categories-title"
-        className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col max-h-[85vh]"
+        className="bg-card w-full md:max-w-sm rounded-t-[2rem] md:rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col max-h-[88dvh]"
       >
         <div className="p-5 border-b border-border/40 flex justify-between items-center bg-muted/20">
           <h3 id="categories-title" className="font-bold text-foreground">Manage Categories</h3>

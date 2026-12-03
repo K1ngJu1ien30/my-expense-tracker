@@ -1,9 +1,9 @@
 "use client";
 
-import { Trash2, Tags, Moon, ChevronRight, Edit2, Check, CircleDollarSign, ShieldAlert, Palette, Database, LogOut, Lock, Wallet, PiggyBank, UtensilsCrossed, TrendingUp, Fingerprint, Package, CreditCard, FileSpreadsheet, Upload, Users } from "lucide-react";
-import Link from "next/link";
+import { Trash2, Tags, Moon, ChevronRight, Edit2, Check, CircleDollarSign, ShieldAlert, Palette, Database, LogOut, Lock, Wallet, PiggyBank, UtensilsCrossed, TrendingUp, Fingerprint, Package, CreditCard, FileSpreadsheet, Users } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
-import { useAppData } from "@/lib/context";
+import dynamic from "next/dynamic";
+import { useAccounts, useAuthPrefs, useLedger, usePlanningVault, useUIActions } from "@/lib/context";
 import { exportDataToCSV } from "@/lib/exportUtils";
 import { motion, AnimatePresence } from "framer-motion";
 import localforage from "localforage";
@@ -25,14 +25,15 @@ import {
 } from "@/lib/cacheKeys";
 import { clearOfflineQueueForUser } from "@/lib/offlineQueue";
 import { supabase } from "@/lib/supabase";
-import { ClearDataModal } from "@/components/profile/ClearDataModal";
-import { ExportModal } from "@/components/profile/ExportModal";
-import { CategoriesModal } from "@/components/profile/CategoriesModal";
-import { ManageAccountsModal } from "@/components/profile/ManageAccountsModal";
-import { RawDataModal } from "@/components/profile/RawDataModal";
-import { PinSetupModal } from "@/components/profile/PinSetupModal";
 import { setStoredPin } from "@/components/AuthGate";
 import { isSavingsAccount } from "@/lib/balance";
+
+const ClearDataModal = dynamic(() => import("@/components/profile/ClearDataModal").then((m) => m.ClearDataModal), { ssr: false });
+const ExportModal = dynamic(() => import("@/components/profile/ExportModal").then((m) => m.ExportModal), { ssr: false });
+const CategoriesModal = dynamic(() => import("@/components/profile/CategoriesModal").then((m) => m.CategoriesModal), { ssr: false });
+const ManageAccountsModal = dynamic(() => import("@/components/profile/ManageAccountsModal").then((m) => m.ManageAccountsModal), { ssr: false });
+const RawDataModal = dynamic(() => import("@/components/profile/RawDataModal").then((m) => m.RawDataModal), { ssr: false });
+const PinSetupModal = dynamic(() => import("@/components/profile/PinSetupModal").then((m) => m.PinSetupModal), { ssr: false });
 
 const ACCENT_COLORS = [
   { name: 'Blue', hex: '#3b82f6', bg: 'bg-blue-500' },
@@ -55,11 +56,7 @@ export default function ProfilePage() {
   const {
     userName, setUserName,
     currency, setCurrency,
-    categories, setCategories, addCategory, deleteCategory,
-    accounts, accountObjects, reorderAccounts, addAccount, addCreditCardAccount, updateAccount, updateCreditCardDetails, renameAccount, deleteAccount, toggleArchiveAccount,
-    accentColor, setAccentColor, confirmAction,
-    triggerToast,
-    transactions, subscriptions, goals, utilities,
+    accentColor, setAccentColor,
     includeSavings, toggleIncludeSavings,
     enableFoodBudget, toggleFoodBudget, enableSalaryPlanner, toggleSalaryPlanner,
     foodDailyLimit, setFoodDailyLimit, foodMonthlyLimit, setFoodMonthlyLimit,
@@ -69,8 +66,15 @@ export default function ProfilePage() {
     isSharedPoolsEnabled, toggleSharedPools,
     enableTimeBasedGreeting, toggleTimeBasedGreeting,
     enableFridayThe13th, toggleFridayThe13th,
-    session
-  } = useAppData();
+    session,
+  } = useAuthPrefs();
+  const {
+    categories, setCategories, addCategory, deleteCategory,
+    accounts, accountObjects, reorderAccounts, addAccount, addCreditCardAccount, updateAccount, updateCreditCardDetails, renameAccount, deleteAccount, toggleArchiveAccount,
+  } = useAccounts();
+  const { transactions, subscriptions, utilities } = useLedger();
+  const { goals } = usePlanningVault();
+  const { confirmAction, triggerToast } = useUIActions();
 
   const hasSavingsAccount = accountObjects.some(acc => isSavingsAccount(acc));
 
@@ -308,7 +312,7 @@ export default function ProfilePage() {
 
 
   return (
-    <div className="p-3.5 sm:p-6 animate-in fade-in duration-500 space-y-4 sm:space-y-8 pb-24 overflow-x-hidden min-h-screen relative max-w-4xl mx-auto">
+    <div className="p-3.5 sm:p-6 animate-in fade-in duration-500 space-y-4 sm:space-y-8 pb-6 md:pb-8 overflow-x-hidden min-h-[100dvh] relative max-w-4xl mx-auto">
       <h1 className="text-xl sm:text-2xl font-bold pt-1 sm:pt-2 mb-3 sm:mb-6 text-foreground">Profile</h1>
 
       {/* User Info Section */}
@@ -809,17 +813,6 @@ export default function ProfilePage() {
       <div>
         <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 px-2">Data Management</h3>
         <div className="bg-card rounded-3xl shadow-soft border border-border/40 overflow-hidden">
-
-          <Link href="/hub/statement-import" className="w-full flex items-center justify-between p-4 border-b border-border/40 active:bg-muted/50 transition-colors text-left cursor-pointer">
-            <div className="flex items-center gap-3">
-              <div className="bg-rose-500/10 p-2 rounded-xl text-rose-500"><Upload className="w-5 h-5" /></div>
-              <div>
-                <span className="font-semibold text-foreground text-sm block">AI Statement Import</span>
-                <span className="text-xs text-muted-foreground font-medium">Parse & import bank statements via AI</span>
-              </div>
-            </div>
-            <ChevronRight className="w-5 h-5 text-muted-foreground" />
-          </Link>
 
           <button onClick={() => setShowRawDataModal(true)} className="w-full flex items-center justify-between p-4 border-b border-border/40 active:bg-muted/50 transition-colors text-left cursor-pointer">
             <div className="flex items-center gap-3">

@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { Trash2, X, Lock } from "lucide-react";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 
 /**
  * Destructive confirmation modal for "Clear All Data". Requires the user's
@@ -21,8 +22,10 @@ export function ClearDataModal({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  useBackButtonDismiss(true, onClose);
+
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[200] flex items-end md:items-center justify-center md:p-4">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -39,7 +42,7 @@ export function ClearDataModal({
         aria-modal="true"
         aria-labelledby="clear-data-title"
         aria-describedby="clear-data-message"
-        className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 space-y-5"
+        className="bg-card w-full md:max-w-sm rounded-t-[2rem] md:rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-6 space-y-5 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex justify-between items-start">
           <div>

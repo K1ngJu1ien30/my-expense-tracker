@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { motion, Reorder, AnimatePresence } from "framer-motion";
+import { motion, Reorder } from "framer-motion";
 import {
   X,
   GripVertical,
@@ -9,20 +9,19 @@ import {
   Check,
   Archive,
   Trash2,
-  Plus,
   Landmark,
   Wallet,
   Smartphone,
   PiggyBank,
   CreditCard,
   TrendingUp,
-  ShieldAlert,
   Lock,
 } from "lucide-react";
 import type { Account, AccountKind, CreditCardDetails } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { NativeHaptics } from "@/lib/haptics";
-import { useAppData } from "@/lib/context";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
+import { useAccounts, useCreditCards, useLedger, useSharedPoolsContext } from "@/lib/context";
 import { NON_CREDIT_CARD_ACCOUNT_KINDS } from "@/lib/hooks/useAccountsState";
 import {
   checkAccountDependencies,
@@ -30,8 +29,8 @@ import {
 } from "@/lib/accountIntegrity";
 import { calculateAccountBalances } from "@/lib/balance";
 import { computeAccountPoolReserves } from "@/lib/sharedPools";
-
-const CURRENCIES = ["RM", "SGD", "USD", "JPY"] as const;
+import { AccountDeleteGuardModals } from "./accounts/AccountDeleteGuardModals";
+import { AddAccountSection } from "./accounts/AddAccountSection";
 
 const ACCOUNT_KINDS: {
   kind: AccountKind;
@@ -95,36 +94,17 @@ export function ManageAccountsModal({
   accentColor: string;
   onClose: () => void;
 }) {
-  const [newAccount, setNewAccount] = useState("");
-  const [newAccountCurrency, setNewAccountCurrency] = useState<string>("RM");
-  const [newAccountKind, setNewAccountKind] = useState<AccountKind>("bank");
-  const [newAccountOpeningBalance, setNewAccountOpeningBalance] = useState("");
   const [editingAccount, setEditingAccount] = useState<string | null>(null);
   const [editingAccountVal, setEditingAccountVal] = useState("");
   const [editingAccountKind, setEditingAccountKind] = useState<AccountKind>("bank");
-  const [nameError, setNameError] = useState<string | null>(null);
-
-  // Credit card specific fields
-  const [issuer, setIssuer] = useState("");
-  const [cardLastFour, setCardLastFour] = useState("");
-  const [creditLimit, setCreditLimit] = useState("");
-  const [statementDay, setStatementDay] = useState("15");
-  const [gracePeriodDays, setGracePeriodDays] = useState("20");
-  const [apr, setApr] = useState("");
-  const [reminderDaysBefore, setReminderDaysBefore] = useState("3");
 
   // Context financial dependencies for safe deletion validation (Stage C)
-  const {
-    transactions,
-    statements,
-    creditCardPayments,
-    subscriptions,
-    fixedBills,
-    utilities,
-    cashbackRecords,
-    sharedPools,
-    updateAccount: contextUpdateAccount,
-  } = useAppData();
+  const { transactions, subscriptions, fixedBills, utilities } = useLedger();
+  const { statements, creditCardPayments, cashbackRecords } = useCreditCards();
+  const { sharedPools } = useSharedPoolsContext();
+  const { updateAccount: contextUpdateAccount } = useAccounts();
+
+  useBackButtonDismiss(true, onClose);
 
   const resolvedUpdateAccount = updateAccount || contextUpdateAccount;
 
@@ -182,7 +162,6 @@ export function ManageAccountsModal({
   } | null>(null);
   const [emptyDeleteTarget, setEmptyDeleteTarget] = useState<Account | null>(null);
   const [isDeletingEmpty, setIsDeletingEmpty] = useState(false);
-  const [isSubmittingNew, setIsSubmittingNew] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -236,85 +215,6 @@ export function ManageAccountsModal({
     } finally {
       setIsDeletingEmpty(false);
       setEmptyDeleteTarget(null);
-    }
-  };
-
-  const submitNew = async () => {
-    if (isSubmittingNew) return;
-    setNameError(null);
-    const name = newAccount.trim();
-    if (!name) {
-      setNameError("Account name cannot be empty.");
-      NativeHaptics.errorShake();
-      triggerToast("⚠️ Account name cannot be empty.");
-      return;
-    }
-    const isDuplicate = accountObjects.some(
-      (a) => a.name.trim().toLowerCase() === name.toLowerCase()
-    );
-    if (isDuplicate) {
-      setNameError(`An account named "${name}" already exists.`);
-      NativeHaptics.errorShake();
-      triggerToast(`⚠️ An account named "${name}" already exists.`);
-      return;
-    }
-
-    const parsedBal = newAccountOpeningBalance.trim() ? parseFloat(newAccountOpeningBalance) : 0;
-    const openingBalance = isNaN(parsedBal) ? 0 : parsedBal;
-
-    setIsSubmittingNew(true);
-    try {
-      if (newAccountKind === "credit_card" && addCreditCardAccount) {
-        const sDay = parseInt(statementDay, 10);
-        const validStatementDay = isNaN(sDay) || sDay < 1 ? 15 : Math.min(sDay, 31);
-        const parsedGrace = parseInt(gracePeriodDays, 10);
-        const validGrace = isNaN(parsedGrace) || parsedGrace < 0 ? 20 : parsedGrace;
-        const parsedLimit = creditLimit.trim() ? parseFloat(creditLimit) : null;
-        const validLimit = parsedLimit !== null && !isNaN(parsedLimit) && parsedLimit >= 0 ? parsedLimit : null;
-        const parsedApr = apr.trim() ? parseFloat(apr) : null;
-        const validApr = parsedApr !== null && !isNaN(parsedApr) && parsedApr >= 0 ? parsedApr : null;
-        const parsedRemind = parseInt(reminderDaysBefore, 10);
-        const validRemind = isNaN(parsedRemind) || parsedRemind < 0 ? 3 : parsedRemind;
-        const cleanLastFour = cardLastFour.trim().slice(-4);
-
-        await addCreditCardAccount({
-          name,
-          currencyCode: newAccountCurrency,
-          openingBalance,
-          creditLimit: validLimit,
-          statementDay: validStatementDay,
-          gracePeriodDays: validGrace,
-          apr: validApr,
-          issuer: issuer.trim() || undefined,
-          cardLastFour: cleanLastFour || undefined,
-          reminderDaysBefore: validRemind,
-        });
-
-        NativeHaptics.successMedium();
-        triggerToast(`Credit card "${name}" added!`);
-        setNewAccount("");
-        setNewAccountCurrency("RM");
-        setNewAccountKind("bank");
-        setNewAccountOpeningBalance("");
-        setIssuer("");
-        setCardLastFour("");
-        setCreditLimit("");
-        setStatementDay("15");
-        setGracePeriodDays("20");
-        setApr("");
-        setReminderDaysBefore("3");
-        return;
-      }
-
-      addAccount(name, newAccountCurrency, newAccountKind, openingBalance);
-      NativeHaptics.successMedium();
-      triggerToast(`"${name}" added!`);
-      setNewAccount("");
-      setNewAccountCurrency("RM");
-      setNewAccountKind("bank");
-      setNewAccountOpeningBalance("");
-    } finally {
-      setIsSubmittingNew(false);
     }
   };
 
@@ -381,7 +281,7 @@ export function ManageAccountsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center md:p-4">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -397,7 +297,7 @@ export function ManageAccountsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="accounts-title"
-        className="bg-card w-full max-w-sm sm:max-w-md rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col max-h-[88dvh]"
+        className="bg-card w-full md:max-w-md rounded-t-[2rem] md:rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col max-h-[90dvh] md:max-h-[88dvh]"
       >
         <div className="p-5 border-b border-border/40 flex justify-between items-center bg-muted/20">
           <h3 id="accounts-title" className="font-bold text-foreground">Manage Accounts</h3>
@@ -706,383 +606,28 @@ export function ManageAccountsModal({
         </div>
 
         {/* Add Account Section */}
-        <div className="p-4 border-t border-border/40 bg-muted/20 space-y-2.5 shrink-0">
-          <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-1">
-            Add New Account
-          </p>
-
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              <input
-                value={newAccount}
-                onChange={(e) => {
-                  setNewAccount(e.target.value);
-                  if (nameError) setNameError(null);
-                }}
-                type="text"
-                placeholder={newAccountKind === "credit_card" ? "Card nickname (e.g. Maybank 2 Gold)" : "Account name (e.g. Maybank)"}
-                aria-label="New account name"
-                aria-invalid={!!nameError}
-                className={cn(
-                  "flex-1 bg-card rounded-xl px-3.5 py-2 text-sm font-medium outline-none border transition-colors text-foreground placeholder:text-muted-foreground/60",
-                  nameError
-                    ? "border-rose-500/80 ring-2 ring-rose-500/20 text-rose-500"
-                    : "border-border"
-                )}
-                onKeyDown={(e) => { if (e.key === "Enter") submitNew(); }}
-              />
-              <input
-                value={newAccountOpeningBalance}
-                onChange={(e) => setNewAccountOpeningBalance(e.target.value)}
-                type="number"
-                step="any"
-                placeholder={newAccountKind === "credit_card" ? "Current debt (0.00)" : "Initial balance (0.00)"}
-                aria-label={newAccountKind === "credit_card" ? "Current debt" : "Opening balance"}
-                className="w-36 bg-card rounded-xl px-3 py-2 text-sm font-medium outline-none border border-border text-foreground placeholder:text-muted-foreground/60"
-                onKeyDown={(e) => { if (e.key === "Enter") submitNew(); }}
-              />
-            </div>
-            {nameError && (
-              <p role="alert" className="text-xs font-bold text-rose-500 px-1 animate-in fade-in slide-in-from-top-1 duration-200">
-                {nameError}
-              </p>
-            )}
-
-            {/* Account Kind Selection */}
-            <div className="grid grid-cols-3 gap-1.5">
-              {ACCOUNT_KINDS.map((item) => {
-                const Icon = item.icon;
-                const isSelected = newAccountKind === item.kind;
-                return (
-                  <button
-                    key={item.kind}
-                    type="button"
-                    onClick={() => setNewAccountKind(item.kind)}
-                    style={isSelected ? { backgroundColor: `${accentColor}1F`, borderColor: accentColor } : {}}
-                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2 text-[10px] font-bold rounded-lg border transition-all ${isSelected
-                        ? "border-primary text-foreground shadow-xs font-black"
-                        : "bg-card border-border/60 text-muted-foreground hover:bg-muted"
-                      }`}
-                  >
-                    <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Credit Card Specific Configuration Accordion/Panel */}
-            {newAccountKind === "credit_card" && (
-              <div className="p-3 bg-card rounded-xl border border-border/80 space-y-2 text-xs shadow-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                <div className="flex items-center justify-between text-[11px] font-bold">
-                  <span className="flex items-center gap-1.5 text-foreground">
-                    <CreditCard className="w-3.5 h-3.5 text-purple-500" aria-hidden="true" />
-                    Card Settings
-                  </span>
-                  <span className="text-[10px] text-rose-500 font-semibold bg-rose-500/10 px-1.5 py-0.5 rounded">
-                    Liability
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      Bank / Issuer
-                    </label>
-                    <input
-                      value={issuer}
-                      onChange={(e) => setIssuer(e.target.value)}
-                      type="text"
-                      placeholder="e.g. Maybank / CIMB"
-                      aria-label="Card issuer"
-                      className="w-full bg-muted/50 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none border border-border text-foreground placeholder:text-muted-foreground/50"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      Last 4 Digits
-                    </label>
-                    <input
-                      value={cardLastFour}
-                      onChange={(e) => setCardLastFour(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                      type="text"
-                      maxLength={4}
-                      placeholder="e.g. 8821"
-                      aria-label="Last 4 digits"
-                      className="w-full bg-muted/50 rounded-lg px-2.5 py-1.5 text-xs font-mono font-medium outline-none border border-border text-foreground placeholder:text-muted-foreground/50"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      Credit Limit
-                    </label>
-                    <input
-                      value={creditLimit}
-                      onChange={(e) => setCreditLimit(e.target.value)}
-                      type="number"
-                      min="0"
-                      step="any"
-                      placeholder="e.g. 10000"
-                      aria-label="Credit limit"
-                      className="w-full bg-muted/50 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none border border-border text-foreground placeholder:text-muted-foreground/50"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      Stmt Day
-                    </label>
-                    <input
-                      value={statementDay}
-                      onChange={(e) => setStatementDay(e.target.value)}
-                      type="number"
-                      min="1"
-                      max="31"
-                      placeholder="15"
-                      aria-label="Statement closing day"
-                      className="w-full bg-muted/50 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none border border-border text-foreground"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      Grace (Days)
-                    </label>
-                    <input
-                      value={gracePeriodDays}
-                      onChange={(e) => setGracePeriodDays(e.target.value)}
-                      type="number"
-                      min="0"
-                      max="60"
-                      placeholder="20"
-                      aria-label="Grace period in days"
-                      className="w-full bg-muted/50 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none border border-border text-foreground"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      APR % (Optional)
-                    </label>
-                    <input
-                      value={apr}
-                      onChange={(e) => setApr(e.target.value)}
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 15.0"
-                      aria-label="Annual percentage rate"
-                      className="w-full bg-muted/50 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none border border-border text-foreground placeholder:text-muted-foreground/50"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      Reminder (Days)
-                    </label>
-                    <input
-                      value={reminderDaysBefore}
-                      onChange={(e) => setReminderDaysBefore(e.target.value)}
-                      type="number"
-                      min="0"
-                      max="30"
-                      placeholder="3"
-                      aria-label="Payment reminder days before"
-                      className="w-full bg-muted/50 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none border border-border text-foreground"
-                    />
-                    <div className="flex gap-1 mt-1">
-                      {[1, 3, 5, 7, 14].map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => setReminderDaysBefore(String(d))}
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded border transition-colors ${reminderDaysBefore === String(d)
-                              ? "bg-primary text-white border-primary"
-                              : "bg-muted/50 text-muted-foreground border-border/50 hover:bg-muted"
-                            }`}
-                        >
-                          {d}d
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-[10px] text-muted-foreground/80 leading-tight pt-0.5">
-                  💡 Outstanding balance is treated as starting unpaid debt and reflected as a liability in your net worth.
-                </p>
-              </div>
-            )}
-
-            {/* Currency Selection + Submit Button */}
-            <div className="flex items-center gap-2 pt-0.5">
-              <div className="flex gap-1.5 flex-1">
-                {CURRENCIES.map((cur) => (
-                  <button
-                    key={cur}
-                    type="button"
-                    onClick={() => setNewAccountCurrency(cur)}
-                    style={newAccountCurrency === cur ? { backgroundColor: accentColor, color: "#fff" } : {}}
-                    className={`flex-1 py-1.5 text-[10px] font-black tracking-wider rounded-lg transition-all ${newAccountCurrency === cur
-                        ? "shadow-sm scale-[1.03]"
-                        : "bg-card text-muted-foreground hover:bg-border border border-border/40"
-                      }`}
-                  >
-                    {cur}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                aria-label="Add account"
-                style={{ backgroundColor: accentColor }}
-                onClick={submitNew}
-                className="text-white px-3.5 py-1.5 rounded-xl hover:scale-[1.02] active:scale-95 transition-transform flex items-center gap-1 text-xs font-bold shrink-0"
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>Add</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <AddAccountSection
+          accountObjects={accountObjects}
+          addAccount={addAccount}
+          addCreditCardAccount={addCreditCardAccount}
+          triggerToast={triggerToast}
+          accentColor={accentColor}
+        />
       </motion.div>
 
-      {/* ─── Blocked Deletion Alert Modal (Stage C) ────────────────────────── */}
-      <AnimatePresence>
-        {blockedDep && (
-          <div
-            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="blocked-dep-title"
-            aria-describedby="blocked-dep-desc"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy border border-amber-500/30 p-6 space-y-4 text-foreground relative overflow-hidden"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-                  <ShieldAlert className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full inline-block mb-0.5">
-                    Financial History Protected
-                  </span>
-                  <h3 id="blocked-dep-title" className="text-base font-bold leading-tight">
-                    Cannot Delete &quot;{blockedDep.account.name}&quot;
-                  </h3>
-                </div>
-              </div>
-
-              <div id="blocked-dep-desc" className="space-y-2.5 text-xs text-muted-foreground leading-relaxed">
-                <p>
-                  This account is linked to <strong className="text-foreground">{blockedDep.dep.breakdownText}</strong>. Permanently deleting it would break your transaction ledger, expense charts, and financial reports.
-                </p>
-                <div className="p-3 bg-muted/40 rounded-xl border border-border/50 text-[11px] space-y-1">
-                  <span className="font-bold text-foreground block">
-                    💡 Why Archive is Recommended:
-                  </span>
-                  <p>
-                    Archiving safely hides this account from daily spending, transaction forms, and your active wallet while keeping all past records 100% accurate.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2 pt-1">
-                {!blockedDep.account.isArchived && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      toggleArchiveAccount(blockedDep.account.name);
-                      triggerToast(`"${blockedDep.account.name}" archived`);
-                      setBlockedDep(null);
-                    }}
-                    className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
-                  >
-                    <Archive className="w-3.5 h-3.5" />
-                    <span>Archive &quot;{blockedDep.account.name}&quot; (Recommended)</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setBlockedDep(null)}
-                  className="w-full py-2 px-4 bg-muted hover:bg-border/60 text-muted-foreground hover:text-foreground rounded-xl font-bold text-xs transition-colors cursor-pointer"
-                >
-                  Keep Account
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ─── Empty Account Deletion Confirmation Modal (Stage C) ──────────── */}
-      <AnimatePresence>
-        {emptyDeleteTarget && (
-          <div
-            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="empty-del-title"
-            aria-describedby="empty-del-desc"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy border border-rose-500/30 p-6 space-y-4 text-foreground relative overflow-hidden"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
-                  <Trash2 className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-500 bg-rose-500/10 px-2 py-0.5 rounded-full inline-block mb-0.5">
-                    Empty Account Verified
-                  </span>
-                  <h3 id="empty-del-title" className="text-base font-bold leading-tight">
-                    Delete &quot;{emptyDeleteTarget.name}&quot;?
-                  </h3>
-                </div>
-              </div>
-
-              <p id="empty-del-desc" className="text-xs text-muted-foreground leading-relaxed">
-                This account has 0 transactions, 0 statements, and 0 recurring bills. It can be safely deleted without affecting any historical reports.
-              </p>
-
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={isDeletingEmpty}
-                  onClick={() => setEmptyDeleteTarget(null)}
-                  className="flex-1 py-2.5 bg-muted hover:bg-border/60 text-muted-foreground hover:text-foreground rounded-xl font-bold text-xs transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingEmpty}
-                  onClick={handleExecuteEmptyDelete}
-                  className="flex-1 py-2.5 bg-rose-500 hover:bg-rose-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {isDeletingEmpty ? (
-                    <span>Deleting...</span>
-                  ) : (
-                    <>
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <AccountDeleteGuardModals
+        blockedDep={blockedDep}
+        onCloseBlocked={() => setBlockedDep(null)}
+        onArchiveBlocked={(accountName) => {
+          toggleArchiveAccount(accountName);
+          triggerToast(`"${accountName}" archived`);
+          setBlockedDep(null);
+        }}
+        emptyDeleteTarget={emptyDeleteTarget}
+        isDeletingEmpty={isDeletingEmpty}
+        onCloseEmpty={() => setEmptyDeleteTarget(null)}
+        onConfirmEmptyDelete={handleExecuteEmptyDelete}
+      />
     </div>
   );
 }

@@ -14,8 +14,9 @@ import {
   Info,
   Check,
 } from "lucide-react";
-import { useAppData } from "@/lib/context";
+import { useAccounts, useAuthPrefs, useCreditCards, useLedger, useSharedPoolsContext, useUIActions } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 import { cn, dateKeyToUtcMs, formatLocalDate } from "@/lib/utils";
 import CustomDatePicker from "@/components/CustomDatePicker";
 import {
@@ -39,20 +40,21 @@ export default function CreditCardPaymentModal({
   initialPrefill?: CreditCardPaymentPrefill | null;
   isOffline?: boolean;
 }) {
+  const { accountObjects } = useAccounts();
+  const { transactions } = useLedger();
+  const { sharedPools } = useSharedPoolsContext();
+  const { currency, accentColor } = useAuthPrefs();
+  const { triggerToast } = useUIActions();
   const {
-    accountObjects,
-    transactions,
-    sharedPools,
-    currency,
-    accentColor,
-    triggerToast,
     statements,
     creditCardPayments,
     creditCardAllocations,
     addCreditCardStatement,
     recordCreditCardPayment,
-  } = useAppData();
+  } = useCreditCards();
   const dragControls = useDragControls();
+
+  useBackButtonDismiss(isOpen, onClose);
 
   // ─── Filter credit cards & liquid payment sources ────────────────────────
   const creditCards = useMemo(

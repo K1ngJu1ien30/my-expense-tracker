@@ -20,8 +20,43 @@ import {
   WifiOff,
   Flame,
 } from "lucide-react";
-import { useAppContext } from "@/lib/context";
+import { useAuthPrefs, useSyncStatus } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
+
+function SidebarProfileSyncPill() {
+  const { isOffline } = useSyncStatus();
+  return (
+    <div className="flex items-center gap-1.5 mt-0.5">
+      <span
+        className={`w-1.5 h-1.5 rounded-full ${
+          isOffline ? "bg-amber-500" : "bg-emerald-500"
+        }`}
+      />
+      <span className="text-[10px] font-semibold text-muted-foreground">
+        {isOffline ? "Offline" : "Synced"}
+      </span>
+    </div>
+  );
+}
+
+function SidebarConnectionFooterText() {
+  const { isOffline } = useSyncStatus();
+  return (
+    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+      {isOffline ? (
+        <>
+          <WifiOff className="w-3.5 h-3.5 text-amber-500" />
+          <span>Offline mode</span>
+        </>
+      ) : (
+        <>
+          <Wifi className="w-3.5 h-3.5 text-emerald-500" />
+          <span>Cloud connected</span>
+        </>
+      )}
+    </div>
+  );
+}
 
 interface DesktopSidebarProps {
   onOpenAdd: () => void;
@@ -32,9 +67,8 @@ export default function DesktopSidebar({ onOpenAdd }: DesktopSidebarProps) {
   const {
     userName,
     accentColor,
-    isOffline,
     currency,
-  } = useAppContext();
+  } = useAuthPrefs();
 
   const activeColor = accentColor || "#3b82f6";
 
@@ -104,7 +138,7 @@ export default function DesktopSidebar({ onOpenAdd }: DesktopSidebarProps) {
   ];
 
   return (
-    <aside className="hidden lg:flex flex-col w-72 shrink-0 border-r border-border/50 bg-card/60 backdrop-blur-2xl h-screen sticky top-0 p-6 z-40 select-none">
+    <aside className="hidden lg:flex flex-col w-72 shrink-0 liquid-glass-sidebar h-screen sticky top-0 p-6 z-40 select-none">
       {/* Brand & App Title */}
       <div className="flex items-center justify-between mb-6">
         <Link
@@ -153,16 +187,7 @@ export default function DesktopSidebar({ onOpenAdd }: DesktopSidebarProps) {
           <p className="text-xs font-bold text-foreground truncate group-hover:text-primary transition-colors">
             {userName || "User"}
           </p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isOffline ? "bg-amber-500" : "bg-emerald-500"
-              }`}
-            />
-            <span className="text-[10px] font-semibold text-muted-foreground">
-              {isOffline ? "Offline" : "Synced"}
-            </span>
-          </div>
+          <SidebarProfileSyncPill />
         </div>
         <Sparkles className="w-3.5 h-3.5 text-muted-foreground group-hover:text-amber-500 transition-colors shrink-0" />
       </Link>
@@ -229,22 +254,10 @@ export default function DesktopSidebar({ onOpenAdd }: DesktopSidebarProps) {
       </nav>
 
       {/* Footer / Utilities */}
-      <div className="pt-4 border-t border-border/40 mt-auto space-y-3">
+      <div className="pt-4 border-t border-border/30 mt-auto space-y-3">
         <div className="flex items-center justify-between">
           {/* Connection status */}
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-            {isOffline ? (
-              <>
-                <WifiOff className="w-3.5 h-3.5 text-amber-500" />
-                <span>Offline mode</span>
-              </>
-            ) : (
-              <>
-                <Wifi className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Cloud connected</span>
-              </>
-            )}
-          </div>
+          <SidebarConnectionFooterText />
 
           {/* Theme Switcher Button */}
           <button

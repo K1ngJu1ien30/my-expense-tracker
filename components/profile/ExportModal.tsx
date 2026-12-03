@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { FileSpreadsheet, X, Calendar, Download, Loader2 } from "lucide-react";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 
 /**
  * Accountant Export wizard — picks "current month" vs. "all time" and hands
@@ -23,9 +24,10 @@ export function ExportModal({
   onClose: () => void;
 }) {
   const closeIfIdle = () => { if (!loading) onClose(); };
+  useBackButtonDismiss(true, closeIfIdle);
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[200] flex items-end md:items-center justify-center md:p-4">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -41,7 +43,7 @@ export function ExportModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-title"
-        className="bg-card w-full max-w-sm rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 space-y-5"
+        className="bg-card w-full md:max-w-sm rounded-t-[2rem] md:rounded-[2rem] shadow-heavy z-10 overflow-hidden p-6 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-6 space-y-5 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex justify-between items-start">
           <div>

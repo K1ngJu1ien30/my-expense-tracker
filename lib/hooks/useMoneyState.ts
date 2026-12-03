@@ -10,11 +10,9 @@ import type { DeletedItemCache } from "../types";
 import { learnAndSaveAsync } from "../categoryPredictor";
 import {
   enqueueOfflineTx,
-  enqueueOfflineTxBatch,
   removeAcknowledgedOfflineTxs,
 } from "../offlineQueue";
 import {
-  mergeTransactionsWithDeletes,
   removeCachedTransactionById,
   upsertCachedTransactions,
   upsertTransactionSorted,
@@ -331,148 +329,6 @@ export function useMoneyState(deps: MoneyStateDeps) {
       trackMutationStart,
       trackMutationSettled,
     ]
-  );
-
-  /**
-   * Bulk insert multiple transactions in a single IndexedDB write, single
-   * React state update, single haptic pulse, and single batch Supabase upsert.
-   * Used by Statement Import to avoid N× re-renders and haptic bursts.
-   */
-  const addTransactionsBatch = useCallback(
-    async (
-      items: Partial<Transaction>[]
-    ): Promise<{ succeeded: number; failedIndices: number[]; errors: string[] }> => {
-      const validRows: Array<{ index: number; tx: Transaction }> = [];
-      const failedIndices: number[] = [];
-      const errors: string[] = [];
-
-      items.forEach((raw, idx) => {
-        const validation = validateTransactionInput(raw);
-        if (!validation.valid) {
-          failedIndices.push(idx);
-          errors.push(validation.error || "Invalid transaction");
-          return;
-        }
-        const clientId = crypto.randomUUID();
-        const tx: Transaction = {
-          ...raw,
-          amount: roundCurrency(Number(raw.amount)),
-          id: clientId,
-          user_id: userId,
-          date: raw.date ? parseLocalDateToIso(raw.date) : new Date().toISOString(),
-        } as Transaction;
-        validRows.push({ index: idx, tx });
-      });
-
-      if (validRows.length === 0) {
-        return { succeeded: 0, failedIndices, errors };
-      }
-
-      const txList = validRows.map(v => v.tx);
-      const revMap = await enqueueOfflineTxBatch(txList);
-
-      const epochById = new Map<string, number>();
-      const versionById = new Map<string, number>();
-      for (const tx of txList) {
-        versionById.set(tx.id, nextTxVersion(tx.id));
-        epochById.set(
-          tx.id,
-          trackMutationStart(tx.id, { tx, inFlight: !isOfflineRef.current })
-        );
-      }
-
-      setTransactions(prev => mergeTransactionsWithDeletes(prev, txList));
-      if (userId) void upsertCachedTransactions(userId, txList);
-      NativeHaptics.successMedium();
-
-      if (isOfflineRef.current) {
-        return { succeeded: validRows.length, failedIndices, errors };
-      }
-
-      // Push in batches of 50 so Postgres stays snappy and partial failures
-      // never discard valid rows.
-      const BATCH_SIZE = 50;
-      for (let i = 0; i < validRows.length; i += BATCH_SIZE) {
-        const slice = validRows.slice(i, i + BATCH_SIZE);
-        const payloads = slice.map(s => s.tx);
-        try {
-          const { data, error } = await supabase
-            .from("transactions")
-            .upsert(payloads, { onConflict: "id" })
-            .select();
-
-          if (!error && Array.isArray(data)) {
-            const ackIds = new Set(payloads.map(p => p.id));
-            await removeAcknowledgedOfflineTxs(ackIds, revMap);
-            const canonicals = data as Transaction[];
-            for (const c of canonicals) {
-              trackMutationSettled(c.id, epochById.get(c.id) ?? 0, { tx: c });
-            }
-            setTransactions(prev => mergeTransactionsWithDeletes(prev, canonicals));
-            if (userId) void upsertCachedTransactions(userId, canonicals);
-            continue;
-          }
-
-          if (isMissingColumnError(error?.code)) {
-            const fallback = payloads.map(p => {
-              const copy: Record<string, unknown> = { ...p };
-              delete copy.credit_card_tx_type;
-              delete copy.statement_id;
-              delete copy.pool_id;
-              delete copy.pool_entry_type;
-              return copy;
-            });
-            const retry = await supabase
-              .from("transactions")
-              .upsert(fallback, { onConflict: "id" })
-              .select();
-            if (!retry.error && Array.isArray(retry.data)) {
-              const ackIds = new Set(payloads.map(p => p.id));
-              await removeAcknowledgedOfflineTxs(ackIds, revMap);
-              const metaById = new Map(
-                payloads.map(p => [p.id, { credit_card_tx_type: p.credit_card_tx_type, statement_id: p.statement_id, pool_id: p.pool_id, pool_entry_type: p.pool_entry_type }])
-              );
-              const preserved = (retry.data as Transaction[]).map(r => ({
-                ...r,
-                ...(metaById.get(r.id) || {}),
-              }));
-              for (const c of preserved) {
-                trackMutationSettled(c.id, epochById.get(c.id) ?? 0, { tx: c });
-              }
-              setTransactions(prev => mergeTransactionsWithDeletes(prev, preserved));
-              if (userId) void upsertCachedTransactions(userId, preserved);
-              continue;
-            }
-          }
-
-          if (isNetworkFailureError(error)) {
-            for (const p of payloads) {
-              trackMutationSettled(p.id, epochById.get(p.id) ?? 0);
-            }
-            continue; // Safely kept in offline_tx_queue
-          }
-
-          // Hard server rejection on batch: roll back this slice and report failed indices
-          const rejectIds = new Set(payloads.map(p => p.id));
-          await removeAcknowledgedOfflineTxs(rejectIds, revMap);
-          for (const item of slice) {
-            failedIndices.push(item.index);
-            errors.push(error?.message || "Database rejected row");
-            trackMutationSettled(item.tx.id, epochById.get(item.tx.id) ?? 0, { remove: true });
-            if (userId) void removeCachedTransactionById(userId, item.tx.id);
-          }
-          setTransactions(prev => prev.filter(t => !rejectIds.has(t.id)));
-        } catch {
-          for (const p of payloads) {
-            trackMutationSettled(p.id, epochById.get(p.id) ?? 0);
-          }
-        }
-      }
-
-      const succeeded = items.length - failedIndices.length;
-      return { succeeded, failedIndices, errors };
-    },
-    [userId, isOfflineRef, nextTxVersion, trackMutationStart, trackMutationSettled]
   );
 
   const updateTransaction = useCallback(
@@ -1084,7 +940,6 @@ export function useMoneyState(deps: MoneyStateDeps) {
     setUtilities,
     // Transaction CRUD
     addTransaction,
-    addTransactionsBatch,
     updateTransaction,
     deleteTransaction,
     restoreDeletedTransaction,

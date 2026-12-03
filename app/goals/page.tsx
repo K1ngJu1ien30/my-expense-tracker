@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Target, Plus, ShieldAlert, Pin, Trash2, X, Check, CreditCard, Zap, MonitorPlay, Music, Wifi, Smartphone, Droplet } from "lucide-react";
-import { useAppData } from "@/lib/context";
+import { useAuthPrefs, usePlanningVault, useUIActions } from "@/lib/context";
 import FoodBudgetCard from "@/components/FoodBudgetCard";
 import SalaryPlanner from "@/components/SalaryPlanner";
 
@@ -21,10 +21,9 @@ const ICONS: Record<string, React.ReactNode> = {
 };
 
 export default function GoalsPage() {
-  const { 
-    goals, addGoal, updateGoal, deleteGoal, confirmAction, triggerToast,
-    enableFoodBudget, enableSalaryPlanner, currency
-  } = useAppData();
+  const { goals, addGoal, updateGoal, deleteGoal } = usePlanningVault();
+  const { enableFoodBudget, enableSalaryPlanner, currency } = useAuthPrefs();
+  const { confirmAction, triggerToast } = useUIActions();
   
   // Goal modals state
   const [activeAddFunds, setActiveAddFunds] = useState<string | null>(null);
@@ -68,7 +67,7 @@ export default function GoalsPage() {
   };
 
   return (
-    <div className="p-3.5 sm:p-6 lg:p-0 animate-in fade-in duration-500 space-y-3.5 sm:space-y-6 relative pb-24">
+    <div className="p-3.5 sm:p-6 lg:p-0 animate-in fade-in duration-500 space-y-3.5 sm:space-y-6 relative pb-6 md:pb-8">
       <div className="flex justify-between items-center pt-1 sm:pt-2">
         <h1 className="text-xl sm:text-2xl font-bold">Financial Planning</h1>
         <button type="button" aria-label="Create new goal" onClick={() => setIsCreating(true)} className="bg-primary text-primary-foreground p-2 rounded-full shadow-soft hover:scale-105 active:scale-95 transition-transform cursor-pointer">
@@ -134,7 +133,7 @@ export default function GoalsPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-bold text-foreground text-base leading-tight truncate">{g.title}</h3>
-                    <p className="text-primary font-black mt-0.5 text-xs truncate">{currency} {g.current.toLocaleString()} <span className="text-muted-foreground font-medium text-[10px]">/ {currency} {g.target.toLocaleString()}</span></p>
+                    <p className="text-primary font-black mt-0.5 text-xs tabular-nums truncate">{currency} {g.current.toLocaleString()} <span className="text-muted-foreground font-medium text-[10px]">/ {currency} {g.target.toLocaleString()}</span></p>
                   </div>
                 </div>
                 

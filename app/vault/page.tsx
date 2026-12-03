@@ -3,15 +3,19 @@
 import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Trash2, X, Package, ChevronDown } from "lucide-react";
-import { useAppData } from "@/lib/context";
-import AssetDetailOverlay from "@/components/AssetDetailOverlay";
+import dynamic from "next/dynamic";
+import { useAuthPrefs, usePlanningVault, useUIActions } from "@/lib/context";
 import CustomDatePicker from "@/components/CustomDatePicker";
 import { formatLocalDate, roundCurrency } from "@/lib/utils";
+
+const AssetDetailOverlay = dynamic(() => import("@/components/AssetDetailOverlay"), { ssr: false });
 
 const EMOJI_OPTIONS = ["📱", "💻", "📸", "👟", "⌚", "🎧", "🎮", "🚗", "🏠", "🛋️", "🧳", "👜", "📦", "🔧", "🎸"];
 
 export default function VaultPage() {
-  const { assets, addAsset, deleteAsset, confirmAction, accentColor, triggerToast, currency } = useAppData();
+  const { assets, addAsset, deleteAsset } = usePlanningVault();
+  const { accentColor, currency } = useAuthPrefs();
+  const { confirmAction, triggerToast } = useUIActions();
 
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -78,7 +82,7 @@ export default function VaultPage() {
   };
 
   return (
-    <div className="p-6 animate-in fade-in duration-500 space-y-6 pb-32">
+    <div className="p-6 animate-in fade-in duration-500 space-y-6 pb-6 md:pb-8">
       <div className="flex justify-between items-center pt-2">
         <h1 className="text-2xl font-bold">Asset Vault</h1>
         <button onClick={() => setShowAdd(true)} style={{ backgroundColor: accentColor }} className="text-white p-2 rounded-full shadow-soft hover:scale-105 active:scale-95 transition-transform">
@@ -166,7 +170,7 @@ export default function VaultPage() {
         {showAdd && (
           <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center p-0 sm:p-4">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShowAdd(false)} className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-            <motion.div initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 25, stiffness: 200 }} className="bg-card w-full sm:max-w-md rounded-t-[2.5rem] sm:rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col p-6 pb-32 space-y-4 max-h-[85vh] overflow-y-auto hide-scrollbar">
+            <motion.div initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 25, stiffness: 200 }} className="bg-card w-full md:max-w-md rounded-t-[2.5rem] md:rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col p-6 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-6 space-y-4 max-h-[90dvh] overflow-y-auto hide-scrollbar">
               <div className="w-12 h-1.5 bg-border rounded-full mx-auto mb-2 shrink-0 sm:hidden" />
               <div className="flex justify-between items-center">
                 <h3 className="font-bold text-lg text-foreground">Add Asset</h3>

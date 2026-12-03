@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { ChevronRight, Calendar as CalendarIcon } from "lucide-react";
 import Link from "next/link";
-import { useAppData } from "@/lib/context";
+import { useAccounts, useAuthPrefs, useLedger, useSharedPoolsContext } from "@/lib/context";
 import { convertCurrencySafe } from "@/lib/balance";
 import { hasActivePoolReserve, isPersonalExpense } from "@/lib/sharedPools";
 import { getHeatmapTileStyle } from "@/lib/heatmap";
@@ -11,8 +11,11 @@ import { getHeatmapTileStyle } from "@/lib/heatmap";
 export default function HubPage() {
   const {
     accentColor, enableFoodBudget, enableSalaryPlanner, isVaultEnabled,
-    isClaimsEnabled, isSharedPoolsEnabled, transactions, accountObjects, sharedPools, currency, exchangeRates, formatCurrency,
-  } = useAppData();
+    isClaimsEnabled, isSharedPoolsEnabled, currency, exchangeRates, formatCurrency,
+  } = useAuthPrefs();
+  const { transactions } = useLedger();
+  const { accountObjects } = useAccounts();
+  const { sharedPools } = useSharedPoolsContext();
 
   const accountCurrencyMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -145,19 +148,10 @@ export default function HubPage() {
       enabled: true,
       sub: [],
     },
-    {
-      href: "/hub/statement-import",
-      icon: "📄",
-      title: "Statement Import",
-      description: "Parse & import PDF/image bank statements using AI",
-      color: "bg-purple-500/10",
-      enabled: true,
-      sub: [],
-    },
   ];
 
   return (
-    <div className="p-3.5 sm:p-6 animate-in fade-in duration-500 space-y-3.5 sm:space-y-6 pb-24">
+    <div className="p-3.5 sm:p-6 animate-in fade-in duration-500 space-y-3.5 sm:space-y-6 pb-6 md:pb-8">
       <div className="pt-1 sm:pt-2">
         <h1 className="text-xl sm:text-2xl font-bold">Hub</h1>
         <p className="text-xs sm:text-sm text-muted-foreground font-medium mt-0.5 sm:mt-1">Your workspace modules</p>

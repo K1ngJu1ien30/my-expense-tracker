@@ -6,13 +6,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { WifiOff, RefreshCw } from "lucide-react";
 import BottomNav from "./BottomNav";
-import TransactionModal from "./TransactionModal";
 import AuthGate from "./AuthGate";
 import DesktopSidebar from "./DesktopSidebar";
-import { useAppContext, useAppData } from "@/lib/context";
+import { useAuthPrefs, useSyncStatus, useUIActions, useUIStatus } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
+import { dismissTopModal } from "@/lib/modalBackStack";
 
 // Lazy-load secondary/auth modals so they do not bloat the initial cold-start chunk
+const TransactionModal = dynamic(() => import("./TransactionModal"), { ssr: false });
 const CreditCardPaymentModal = dynamic(() => import("./CreditCardPaymentModal"), { ssr: false });
 const AuthScreen = dynamic(() => import("./AuthScreen"), { ssr: false });
 const InstallPrompt = dynamic(() => import("./InstallPrompt"), { ssr: false });
@@ -22,7 +23,8 @@ const InstallPrompt = dynamic(() => import("./InstallPrompt"), { ssr: false });
  * `isSyncing` so UI ticks never re-render the main AppLayout shell or pages.
  */
 function VolatileStatusOverlays({ unauthenticated = false }: { unauthenticated?: boolean }) {
-  const { toast, isOffline, isSyncing } = useAppContext();
+  const { toast } = useUIStatus();
+  const { isOffline, isSyncing } = useSyncStatus();
 
   return (
     <>
@@ -91,7 +93,7 @@ function PullToRefreshController({
 }: {
   scrollContainerRef: React.RefObject<HTMLElement | null>;
 }) {
-  const { refreshAllData, isOffline, isSyncing } = useAppContext();
+  const { refreshAllData, isOffline, isSyncing } = useSyncStatus();
   const [pullDistance, setPullDistance] = useState(0);
   const stateRef = useRef({
     isOffline,
@@ -213,15 +215,17 @@ function PullToRefreshController({
 function GlobalModalsHost() {
   const {
     showTransactionModal,
-    setShowTransactionModal,
     editTransactionId,
-    setEditTransactionId,
     showCreditCardPaymentModal,
-    closeCreditCardPayment,
     activePaymentCardId,
     paymentPrefill,
-    isOffline,
-  } = useAppContext();
+  } = useUIStatus();
+  const {
+    setShowTransactionModal,
+    setEditTransactionId,
+    closeCreditCardPayment,
+  } = useUIActions();
+  const { isOffline } = useSyncStatus();
   const router = useRouter();
 
   const modalStateRef = useRef({
@@ -245,6 +249,9 @@ function GlobalModalsHost() {
       import("@capacitor/app")
         .then(async ({ App }) => {
           const listener = await App.addListener("backButton", ({ canGoBack }: { canGoBack: boolean }) => {
+            if (dismissTopModal()) {
+              return;
+            }
             const m = modalStateRef.current;
             if (m.showCreditCardPaymentModal) {
               closeCreditCardPayment();
@@ -275,20 +282,26 @@ function GlobalModalsHost() {
     };
   }, [router, setEditTransactionId, closeCreditCardPayment, setShowTransactionModal]);
 
+  const isTxModalOpen = showTransactionModal || editTransactionId !== null;
+
   return (
     <>
-      <TransactionModal
-        isOpen={showTransactionModal}
-        editTransactionId={editTransactionId}
-        onClose={() => setShowTransactionModal(false)}
-      />
-      <CreditCardPaymentModal
-        isOpen={showCreditCardPaymentModal}
-        onClose={closeCreditCardPayment}
-        initialCardId={activePaymentCardId}
-        initialPrefill={paymentPrefill}
-        isOffline={isOffline}
-      />
+      {isTxModalOpen && (
+        <TransactionModal
+          isOpen={showTransactionModal}
+          editTransactionId={editTransactionId}
+          onClose={() => setShowTransactionModal(false)}
+        />
+      )}
+      {showCreditCardPaymentModal && (
+        <CreditCardPaymentModal
+          isOpen={showCreditCardPaymentModal}
+          onClose={closeCreditCardPayment}
+          initialCardId={activePaymentCardId}
+          initialPrefill={paymentPrefill}
+          isOffline={isOffline}
+        />
+      )}
     </>
   );
 }
@@ -297,10 +310,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const {
     session,
     authLoading,
+  } = useAuthPrefs();
+  const {
     setShowTransactionModal,
     setEditTransactionId,
     closeCreditCardPayment,
-  } = useAppData();
+  } = useUIActions();
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement | null>(null);
 
@@ -393,29 +408,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("contextmenu", prevent);
   }, []);
 
-  // App-Switcher Privacy Blur + greeting refresh on resume
+  // App-Switcher Privacy Blur
   useEffect(() => {
-    try { localStorage.removeItem("ai_greeting_cache"); } catch { }
-
     let cancelled = false;
     let handle: { remove: () => Promise<void> } | null = null;
-    let backgroundedAt: number | null = null;
     try {
       import("@capacitor/app")
         .then(async ({ App }) => {
           const listener = await App.addListener("appStateChange", ({ isActive }: { isActive: boolean }) => {
             const el = document.getElementById("app-privacy-blur");
             if (el) el.style.display = isActive ? "none" : "block";
-
-            if (!isActive) {
-              backgroundedAt = Date.now();
-            } else if (backgroundedAt != null) {
-              const awayMs = Date.now() - backgroundedAt;
-              if (awayMs > 5 * 60 * 1000) {
-                try { localStorage.removeItem("ai_greeting_cache"); } catch { }
-              }
-              backgroundedAt = null;
-            }
           });
           if (cancelled) {
             listener.remove().catch(() => { });
@@ -462,7 +464,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <PullToRefreshController scrollContainerRef={mainRef} />
           <main
             ref={mainRef}
-            className="flex-1 w-full overflow-y-auto hide-scrollbar relative pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[calc(7rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] lg:pt-0 lg:pb-12"
+            className="flex-1 w-full overflow-y-auto hide-scrollbar relative pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[calc(7rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] lg:pt-0 lg:pb-8"
           >
             <div className="w-full max-w-7xl mx-auto">
               {children}

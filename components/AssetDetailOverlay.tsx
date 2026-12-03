@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Plus, X, Calendar, Wrench, Edit2, Trash2, ChevronDown } from "lucide-react";
-import { useAppData } from "@/lib/context";
+import { useAuthPrefs, usePlanningVault, useUIActions } from "@/lib/context";
+import { useBackButtonDismiss } from "@/lib/modalBackStack";
 import { supabase } from "@/lib/supabase";
 import type { AssetLog } from "@/lib/context";
 import CustomDatePicker from "@/components/CustomDatePicker";
@@ -17,7 +18,11 @@ type Props = {
 };
 
 export default function AssetDetailOverlay({ assetId, onClose }: Props) {
-  const { assets, accentColor, triggerToast, session, updateAsset, deleteAsset, confirmAction, currency } = useAppData();
+  const { assets, updateAsset, deleteAsset } = usePlanningVault();
+  const { accentColor, session, currency } = useAuthPrefs();
+  const { triggerToast, confirmAction } = useUIActions();
+
+  useBackButtonDismiss(true, onClose);
 
   const asset = useMemo(() => assets.find(a => a.id === assetId), [assets, assetId]);
 

@@ -3,13 +3,15 @@
 import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { UtensilsCrossed } from "lucide-react";
-import { useAppData } from "@/lib/context";
+import { useAccounts, useAuthPrefs, useLedger } from "@/lib/context";
 import { convertCurrencySafe } from "@/lib/balance";
 import { isPersonalExpense } from "@/lib/sharedPools";
 import { roundCurrency } from "@/lib/utils";
 
 export default function FoodBudgetCard() {
-  const { currency, exchangeRates, accountObjects, transactions, foodDailyLimit, foodMonthlyLimit, accentColor } = useAppData();
+  const { currency, exchangeRates, foodDailyLimit, foodMonthlyLimit, accentColor } = useAuthPrefs();
+  const { accountObjects } = useAccounts();
+  const { transactions } = useLedger();
 
   const { spentToday, spentThisMonth } = useMemo(() => {
     const accCurMap = new Map<string, string>();
@@ -77,7 +79,7 @@ export default function FoodBudgetCard() {
       <div className="space-y-2">
         <div className="flex justify-between items-baseline">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Daily</span>
-          <span className={`text-sm font-black ${dailyRemaining < 0 ? "text-rose-500" : "text-foreground"}`}>
+          <span className={`text-sm font-black tabular-nums ${dailyRemaining < 0 ? "text-rose-500" : "text-foreground"}`}>
             {currency} {Math.abs(dailyRemaining).toFixed(2)}{" "}
             <span className="text-muted-foreground font-medium text-xs">
               {dailyRemaining < 0 ? "over budget" : "remaining"}
@@ -102,7 +104,7 @@ export default function FoodBudgetCard() {
       <div className="space-y-2">
         <div className="flex justify-between items-baseline">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Monthly</span>
-          <span className={`text-sm font-black ${monthlyRemaining < 0 ? "text-rose-500" : "text-foreground"}`}>
+          <span className={`text-sm font-black tabular-nums ${monthlyRemaining < 0 ? "text-rose-500" : "text-foreground"}`}>
             {currency} {Math.abs(monthlyRemaining).toFixed(2)}{" "}
             <span className="text-muted-foreground font-medium text-xs">
               {monthlyRemaining < 0 ? "over budget" : "remaining"}

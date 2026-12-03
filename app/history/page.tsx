@@ -12,7 +12,7 @@ import {
 import { Ghost, Edit2, Trash2, Search, X, CreditCard } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Virtuoso } from "react-virtuoso";
-import { useAppData } from "@/lib/context";
+import { useAccounts, useAuthPrefs, useLedger, useUIActions } from "@/lib/context";
 import type { Transaction } from "@/lib/types";
 import {
   parseSearchQuery,
@@ -335,7 +335,7 @@ const SwipeableTransactionRow = memo(function SwipeableTransactionRow({
             </p>
           </div>
           <h3
-            className={`font-black text-lg tracking-tight shrink-0 ${tx.type === "Income"
+            className={`font-black text-lg tracking-tight tabular-nums shrink-0 ${tx.type === "Income"
                 ? "text-emerald-500"
                 : tx.type === "Expense"
                   ? "text-rose-500"
@@ -374,18 +374,10 @@ const SwipeableTransactionRow = memo(function SwipeableTransactionRow({
 });
 
 export default function HistoryPage() {
-  const {
-    transactions,
-    accountObjects,
-    currency,
-    deleteTransaction,
-    setEditTransactionId,
-    accentColor,
-    confirmAction,
-    formatCurrency,
-    categories,
-    setShowTransactionModal,
-  } = useAppData();
+  const { currency, accentColor, formatCurrency } = useAuthPrefs();
+  const { transactions, deleteTransaction } = useLedger();
+  const { accountObjects, categories } = useAccounts();
+  const { setEditTransactionId, confirmAction, setShowTransactionModal } = useUIActions();
 
   const accountCurrencyMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -534,7 +526,7 @@ export default function HistoryPage() {
   }, []);
 
   return (
-    <div className="pb-24 overflow-x-hidden max-w-4xl mx-auto">
+    <div className="pb-6 md:pb-8 overflow-x-hidden max-w-4xl mx-auto">
       <div className="px-3.5 sm:px-6 pt-1 sm:pt-2">
         <div className="flex justify-between items-center mb-2.5 sm:mb-4">
           <div>

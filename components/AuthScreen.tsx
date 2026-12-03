@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { useAppData } from "@/lib/context";
+import { useAuthPrefs, useUIActions } from "@/lib/context";
 import { NativeHaptics } from "@/lib/haptics";
 import { Lock, Mail, Key, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 export default function AuthScreen() {
-    const { triggerToast, accentColor = "#3b82f6" } = useAppData();
+    const { accentColor = "#3b82f6" } = useAuthPrefs();
+  const { triggerToast } = useUIActions();
     const [isLogin, setIsLogin] = useState(true);
     const [isReset, setIsReset] = useState(false);
     const [email, setEmail] = useState("");

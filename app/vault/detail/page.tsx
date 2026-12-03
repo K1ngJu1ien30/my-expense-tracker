@@ -166,7 +166,7 @@ export default function AssetDetailPage() {
   }
 
   return (
-    <div className="p-6 animate-in fade-in duration-500 space-y-6 pb-32">
+    <div className="p-6 animate-in fade-in duration-500 space-y-6 pb-6 md:pb-8">
       <div className="flex items-center gap-3 pt-2">
         <button onClick={handleBack} className="p-2 bg-muted rounded-xl hover:bg-border transition-colors">
           <ArrowLeft className="w-5 h-5 text-foreground" />
@@ -285,7 +285,7 @@ export default function AssetDetailPage() {
         {showEdit && (
           <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center p-0 sm:p-4">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShowEdit(false)} className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-            <motion.div initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 25, stiffness: 200 }} className="bg-card w-full sm:max-w-md rounded-t-[2.5rem] sm:rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col p-6 pb-32 space-y-4 max-h-[85dvh] overflow-y-auto hide-scrollbar">
+            <motion.div initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 25, stiffness: 200 }} className="bg-card w-full md:max-w-md rounded-t-[2.5rem] md:rounded-[2rem] shadow-heavy z-10 overflow-hidden flex flex-col p-6 pb-[calc(1.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:pb-6 space-y-4 max-h-[88dvh] overflow-y-auto hide-scrollbar">
               <div className="w-12 h-1.5 bg-border rounded-full mx-auto mb-2 shrink-0 sm:hidden" />
               <div className="flex justify-between items-center">
                 <h3 className="font-bold text-lg text-foreground">Edit Asset</h3>

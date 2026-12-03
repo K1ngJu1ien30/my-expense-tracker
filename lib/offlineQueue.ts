@@ -57,26 +57,6 @@ export async function enqueueOfflineTx(tx: Partial<Transaction>): Promise<number
 }
 
 /**
- * Enqueue multiple transactions in a single IndexedDB read-modify-write.
- */
-export async function enqueueOfflineTxBatch(txs: Partial<Transaction>[]): Promise<Map<string, number>> {
-  const revs = new Map<string, number>();
-  if (txs.length === 0) return revs;
-  return withQueueLock(async () => {
-    const existing = (await localforage.getItem<OfflineQueuedTx[]>(OFFLINE_QUEUE_KEY)) || [];
-    const incomingIds = new Set(txs.map(t => t.id).filter(Boolean) as string[]);
-    const filtered = existing.filter(item => !item.id || !incomingIds.has(item.id));
-    for (const tx of txs) {
-      const rev = nextQueueRev();
-      if (tx.id) revs.set(tx.id, rev);
-      filtered.push({ ...stripOfflineQueueMeta(tx), _queueRev: rev });
-    }
-    await localforage.setItem(OFFLINE_QUEUE_KEY, filtered);
-    return revs;
-  });
-}
-
-/**
  * Retrieve the current offline queue items without modifying them.
  */
 export async function getOfflineQueue(): Promise<OfflineQueuedTx[]> {
